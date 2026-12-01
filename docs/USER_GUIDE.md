@@ -4,39 +4,46 @@ plugin-plugin construit des plugins Claude Code à son propre modèle, écrit r�
 
 ## Principes
 
-- **Rien n'est approuvé implicitement.** Un document de cadrage, un lancement payant, un geste vers GitHub : chacun attend votre accord, et l'accord est consigné.
-- **Une question à la fois**, posée en texte, avec une recommandation motivée en tête. Le skill s'arrête ensuite ; répondez dans la conversation.
+- **Un seul accord par plugin.** Les décisions se prennent au début, dans une interview, et s'écrivent dans une fiche que vous approuvez d'un « Oui ». Ensuite plugin-plugin travaille sans vous poser de question jusqu'au bilan. Seul ce qui sort du poste — un geste vers GitHub —, une dépense absente de la fiche ou un geste destructif attend un « Oui » à part.
+- **Peu de questions**, celles dont la réponse change le résultat : cinq à huit pour un plugin simple, une par message, la recommandation en tête. « ça suffit, génère » arrête l'interview : le reste devient des hypothèses, listées au bilan.
 - **Aucun résultat sans sa commande.** Chaque étape est réussie, échouée, bloquée ou non exécutée, avec la commande lancée et son code de sortie.
-- **L'état vit sur le disque**, dans `.plugin-plugin/` du plugin cible et dans git. Une session coupée se reprend sans dépendre de sa mémoire.
+- **L'état vit sur le disque** : la fiche (`docs/FICHE.md`), `.plugin-plugin/` et git. Une session coupée se reprend sans dépendre de sa mémoire, et rien de déjà répondu n'est redemandé.
 
 ## Le parcours d'un nouveau plugin
 
 | Étape | Skill | Ce que vous faites |
 | --- | --- | --- |
-| 1. Cadrer | `/plugin-plugin:frame` | Décrire le besoin, répondre aux questions (ou déléguer une décision), approuver le PRD puis l'architecture |
-| 2. Créer | `/plugin-plugin:create` | Rien : le nom est vérifié sur GitHub, la charpente posée, git initialisé, la suite du plugin lancée, verte |
-| 3. Ajouter | `/plugin-plugin:add` | Demander un composant : skill, agent, hook, déclaration d'un serveur MCP, script |
-| 4. Contrôler | `/plugin-plugin:check` | Lire les écarts au modèle, s'il y en a |
-| 5. Publier | `/plugin-plugin:release` | Lire la répétition, puis répondre « Oui » à chaque étape de la publication |
+| 1. Créer | `/plugin-plugin:new` | Répondre à l'interview, approuver la fiche ; lire le bilan |
+| 2. Ajouter | `/plugin-plugin:add` | Demander un composant de plus : une courte interview, une mini-fiche, un « Oui » |
+| 3. Contrôler | `/plugin-plugin:check` | Lire les écarts au modèle, s'il y en a |
+| 4. Publier | `/plugin-plugin:release` | Lire la répétition, puis répondre « Oui » à chaque étape de la publication |
 
-`resume` et `reaudit` servent à tout moment.
+`reaudit` sert à tout moment.
 
-Les choix vous sont proposés dans une boîte de dialogue (`AskUserQuestion`) : l'option recommandée en tête, marquée « (Recommandé) », sa raison dans sa description ; « Other » laisse taper autre chose. Un accord — approbation, commit, dépense, geste GitHub — s'y demande aussi, « Non » en tête, rien de recommandé : seul « Oui », sans note, vaut accord. Une question ouverte se pose en texte, et toute question quand la boîte n'est pas offerte (`claude -p`) : tapez alors « oui ».
+Les choix vous sont proposés dans une boîte de dialogue (`AskUserQuestion`) : l'option recommandée en tête, marquée « (Recommandé) », sa raison dans sa description ; « Other » laisse taper autre chose. L'accord sur la fiche s'y demande aussi, « Non » en tête, rien de recommandé : seul « Oui », sans note, vaut accord. Une question ouverte — le besoin, ce qui reste hors périmètre, les critères — se pose en texte. Sans la boîte (`claude -p`, un sous-agent), aucune question n'est posée : les valeurs recommandées deviennent des hypothèses, le plugin est généré et rien n'est commité. Ces consignes sont écrites une fois, dans `docs/QUESTIONS.md`.
 
-## Cadrer — `frame`
+## Un nouveau plugin — `new`
 
-« cadre un nouveau plugin ». Dans un dossier vide ou encore absent : une question par message — besoin, hors périmètre, nom, langue des identifiants, composants, critères —, chacune avec sa recommandation. « Choisis pour moi » délègue la décision, consignée avec sa raison dans `.plugin-plugin/decisions.md`. Le PRD puis l'architecture vous sont présentés ; seul un accord explicite les fait passer en APPROUVÉ, et il est cité mot pour mot dans `.plugin-plugin/approvals.log`. Un document approuvé puis modifié repasse en REVUE.
+« je veux un plugin qui… », « crée un plugin pour… ».
 
-## Créer — `create`
+1. **L'inventaire**, sans question : les plugins déjà là, les noms pris dans `soon`, les hooks posés sur chaque événement, les skills installés qui pourraient se déclencher sur les mêmes mots.
+2. **L'interview** : le besoin et qui l'a, ce qui reste hors périmètre, les critères de succès ; les composants, proposés selon le besoin ; le nom, vérifié ; pour un hook, son événement, ses outils, son mode, son contexte, un exemple qu'il doit attraper et un qu'il doit laisser passer — ils deviennent son test rouge ; pour un agent, son modèle, ses outils, ses dossiers d'écriture ; pour un skill, les phrases qui doivent le déclencher et les voisines qui ne le doivent pas ; les évaluations payantes, « Non » recommandé.
+3. **La fiche**, `docs/FICHE.md`, écrite une fois : ce que vous avez dit (`[dit]`), ce que Claude a ajouté (`[ajouté]`), les hypothèses, la ligne « hors périmètre », chaque composant et ses paramètres, l'avertissement de portée de chaque hook, le choix des évaluations, les commits prévus. Un « Oui » l'approuve ; « Non » ou une note la fait corriger et présenter de nouveau, sans reprendre l'interview. Modifiée après son approbation, elle repasse en REVUE.
+4. **La chaîne**, sans question : la charpente, puis chaque composant dans l'ordre de la fiche, rouge puis vert, un commit local par composant, jamais poussé ; puis `check`, la suite, le contrôle de déclenchement et le coût. Un blocage arrête la chaîne et remonte au bilan.
+5. **Le bilan** : ce qui est fait, les sorties rouge puis vert avec leur commande, les commits et le coût par composant, les hypothèses prises, les évaluations lancées ou seulement écrites, les blocages, l'étape suivante.
 
-« crée le plugin », une fois le cadrage approuvé. Le dossier ne doit contenir que ce cadrage : tout autre fichier fait refuser la création, sans rien toucher. Le plugin créé passe sa propre suite dès sa naissance.
+« reprends le plugin en cours » : la reprise part de la fiche et du point de reprise ; une ligne remplie n'est jamais redemandée.
+
+Le PRD et l'architecture ne s'écrivent que si vous les demandez : la fiche approuvée en tient lieu.
+
+**Le déclenchement d'un skill** se contrôle sans coût (`pp.sh check-triggers`) : ses phrases sont dans sa description et reprises par ses cas, sa frontière avec le skill voisin est écrite, et aucun skill installé ne cite les mêmes mots. Ce contrôle écarte des défauts ; il ne prouve pas le déclenchement. Les évaluations payantes, si vous les choisissez dans la fiche, tournent sous le plafond annoncé, couvertes par son accord.
 
 ## Ajouter un composant — `add`
 
-« ajoute un agent à plugin-… ». Chaque composant arrive avec son test, vu en échec avant de passer :
+« ajoute un hook à plugin-… », « ajoute un agent à plugin-… ». La même logique en petit : une courte interview — seulement les lignes du composant —, une mini-fiche, un « Oui », puis le composant, son test vu en échec avant de passer, et son commit local. Selon le composant :
 
-- **Skill** : la suite d'évaluation est écrite à partir de vos demandes concrètes — celles qui doivent le déclencher, celles qui ne le doivent pas. Avant tout lancement s'affichent le nombre de sessions, le coût estimé, le plafond et le compte qui paie, et chaque script qui prépare le dossier d'un cas, lancé sous votre compte ; rien ne part sans votre « Oui ».
-- **Hook** : vous êtes averti qu'un hook d'un plugin installé pour le compte s'applique à toutes les sessions, puis il est testé sur des entrées simulées, sans session.
+- **Skill** : la suite d'évaluation est écrite à partir de vos phrases — celles qui doivent le déclencher, celles qui ne le doivent pas —, contrôlée sans coût par `check-triggers`, rouge tant que le skill manque, vert ensuite. Elle n'est lancée, payante, que si la fiche l'a choisi, sous son plafond.
+- **Hook** : la fiche porte l'avertissement de portée — installé pour le compte, il s'applique à toutes les sessions —, puis il est testé sur des entrées simulées, ses deux exemples d'abord, sans session.
 - **Agent** : ses outils sont déclarés un par un, jamais `Agent` ; un garde de portée le tient à ses dossiers d'écriture et à sa liste de commandes.
 - **Serveur MCP** : un serveur existant est déclaré, sans rien installer ni écrire de secret ; vos valeurs s'écrivent `${VAR}`.
 - **Script** de `scripts/` : vous nommez le composant qui l'appellera — skill, agent, hook ou déclaration MCP —, même s'il n'existe pas encore. Le script se construit et se teste d'abord ; d'ici là, la suite du plugin le dit « en construction », sans rougir, et une publication le refuse tant que rien ne le cite.
@@ -72,10 +79,6 @@ Ne se lance que sur votre demande explicite, `/plugin-plugin:release <dossier>`.
 6. À la fin : la commande d'installation ou de mise à jour ; après un alignement, `claude plugin marketplace update soon`, une fois la PR fusionnée.
 
 Une publication coupée se reprend sans rien refaire : ce qui est fait se lit dans les dépôts.
-
-## Reprendre — `resume`
-
-« reprends où on s'est arrêté ». Dix lignes au plus : ce qui est fait, ce qui reste, l'étape suivante proposée, les incohérences entre le point de reprise et git. Rien n'est modifié avant votre accord.
 
 ## Ré-auditer — `reaudit`
 

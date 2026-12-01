@@ -2,7 +2,7 @@
 
 2026-10-20 · Soon · PRD : [PRD.md](PRD.md) · Plan : [PLAN.md](PLAN.md)
 
-**Statut : APPROUVÉ** le 2026-11-01 (« Oui »).
+**Statut : REVUE** — approuvé le 2026-11-01, modifié depuis : à réapprouver.
 
 Ce document décrit plugin-plugin tel qu'il est construit à la clôture de 0.1.0, révisé le 2026-10-23 par la phase 19, le 2026-10-26 par la phase 22 et le 2026-10-28 par la phase 23. Les décisions qui le fondent — principes, tests, évaluations, publication, ré-audit, ce qui est écarté et ce qui le rouvrirait — sont celles de la section « Décisions architecturales » du plan ; elles ne sont pas recopiées ici. Le modèle de plugin a sa seule source dans [MODEL.md](MODEL.md) (décision i).
 
@@ -29,7 +29,7 @@ plugin-plugin/
 ├── .claude-plugin/
 │   ├── plugin.json          manifeste, sans e-mail
 │   └── marketplace.json     marketplace locale, "source": "./"
-├── skills/<skill>/SKILL.md  sept skills ; add/reference/ pour le détail par composant
+├── skills/<skill>/SKILL.md  cinq skills ; add/reference/ pour le détail par composant
 ├── hooks/
 │   ├── hooks.json           quatre hooks en forme exec
 │   └── scripts/             leurs scripts
@@ -49,17 +49,15 @@ plugin-plugin/
 
 ## Composants
 
-Coût en contexte permanent : **909 tokens** (seuil 1 000), mesuré par `claude plugin details` dans `tests/run-all.sh`.
+Coût en contexte permanent : **~658 tokens** selon `claude plugin details` (seuil 1 000), mesuré dans `tests/run-all.sh` ; ~418 réellement en contexte, `release` et `reaudit` n'y étant pas (`disable-model-invocation`). `pp.sh cost` le donne par composant.
 
 ### Skills
 
 | Skill | Invocation | Appelle | User stories |
 | --- | --- | --- | --- |
-| `frame` | sur demande ou par le modèle | `pp.sh init-state`, `check-name`, `delegate`, `approve`, `status`, `checkpoint` | US-1 à US-4 |
-| `create` | sur demande ou par le modèle | `pp.sh status`, `create`, `checkpoint` | US-5 à US-7 |
-| `add` | sur demande ou par le modèle | `pp.sh check`, `check-name`, `out-of-scope`, `checkpoint` ; par composant (`reference/`) `check-skill`, `check-evals`, `eval-plan`, `eval-run`, `add-hook`, `add-agent`, `check-agent`, `add-mcp`, `add-script` | US-8 à US-17, US-39 |
+| `new` | sur demande ou par le modèle | `pp.sh inventory`, `resume`, `fiche-init`, `fiche-add`, `fiche-check`, `check-name`, `delegate`, `out-of-scope`, `approve`, `create`, `checkpoint`, `check`, `check-triggers`, `cost`, `economy` ; par composant, les références de `add` | US-1 à US-7, US-34, US-40 à US-44 |
+| `add` | sur demande ou par le modèle | `pp.sh check`, `inventory`, `out-of-scope`, `fiche-init --mini`, `fiche-add`, `fiche-check`, `approve`, `checkpoint`, `cost`, `check-triggers` ; par composant (`reference/`) `check-skill`, `check-evals`, `eval-plan`, `eval-run`, `add-hook`, `add-agent`, `check-agent`, `add-mcp`, `add-script` | US-8 à US-17, US-39, US-43 |
 | `check` | sur demande ou par le modèle | `pp.sh check` | US-18 |
-| `resume` | sur demande ou par le modèle | `pp.sh resume` | US-34 |
 | `release` | **seulement sur demande** (`disable-model-invocation`) | `pp.sh release`, `publish`, `mount` ; `release-write` (version du `plugin.json`, du CHANGELOG et du README, description de la marketplace locale) et `marketplace-entry` (entrée et ligne du README de la marketplace, ajoutées ou alignées par `--update`) sont des gestes du plan annoncé ; sans rien à publier, un alignement des descriptions seul (décision h) | US-20 à US-29, US-35 à US-37 |
 | `reaudit` | **seulement sur demande** (`disable-model-invocation`) | `pp.sh reaudit`, `snapshot`, `diff-snapshots` | US-31 à US-33 |
 
@@ -86,7 +84,7 @@ Un seul script bash, appelé par les skills sous `${CLAUDE_PLUGIN_ROOT}/scripts/
 
 - prend le dossier cible en argument, et n'écrit que là ;
 - sort en 0 (fait), 1 (refusé, usage incorrect ou entrée illisible, avec la raison) ou 2 (un prérequis manque : `jq`, `claude`, `gh`, GitHub illisible) ;
-- `check`, `resume` et la répétition `release` n'écrivent rien dans la cible, ce que les tests prouvent par une empreinte prise avant et après.
+- `check`, `pp.sh resume` et la répétition `release` n'écrivent rien dans la cible, ce que les tests prouvent par une empreinte prise avant et après.
 
 La charpente d'un plugin créé (`create`) et celle d'une reconstruction (`rebuild`) sortent de la même fonction, `scaffold` : un plugin reconstruit et un plugin neuf ont les mêmes manifestes, la même licence, le même harnais de tests.
 
@@ -110,8 +108,8 @@ Les journaux disent ce qui s'est passé ; ils ne décident de rien. Ce qui est f
 
 | Accord | Annoncé par | Trace | Gardé par |
 | --- | --- | --- | --- |
-| Document de cadrage | le skill `frame`, par `AskUserQuestion`, en texte sans l'outil | `approvals.log` (citation et empreinte) | `doc-status-guard` : modifié, il repasse en REVUE ; `create` refuse un cadrage non approuvé |
-| Lancement payant d'une évaluation | `pp.sh eval-plan` : sessions, coût estimé, plafond, compte | `--quote « oui »` passé à `pp.sh eval-run` | `eval-run` ne lance rien sans la citation |
+| Fiche (ou document de cadrage) | le skill `new`, ou `add` pour une mini-fiche, par `AskUserQuestion` : un seul accord, qui couvre la chaîne jusqu'au bilan et les évaluations payantes sous le plafond de la fiche | `approvals.log` (citation et empreinte, la section Suivi hors empreinte) | `doc-status-guard` : modifiée, elle repasse en REVUE ; `create` refuse une fiche non approuvée, sauf `--hypotheses` |
+| Lancement payant hors de la fiche | `pp.sh eval-plan` : sessions, coût estimé, plafond, compte | `--quote « oui »` passé à `pp.sh eval-run` | `eval-run` ne lance rien sans la citation |
 | Geste GitHub | `pp.sh publish` / `mount` : l'étape, ses commandes et sa question | `consents.log`, écrit par `consent-capture` | `gesture-guard` : la commande annoncée passe une fois ; les gestes destructifs jamais |
 
 ## Base de faits et ré-audit

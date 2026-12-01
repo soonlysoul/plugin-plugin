@@ -63,7 +63,7 @@ Ailleurs, aucun ne parle ni ne bloque. Le détail : [SECURITY](SECURITY.md).
 claude plugin details plugin-plugin
 ```
 
-Attendu : 7 skills, des hooks sur `PreToolUse`, `PostToolUse` et `UserPromptSubmit`, environ 820 tokens ajoutés à chaque session.
+Attendu : 5 skills, des hooks sur `PreToolUse`, `PostToolUse` et `UserPromptSubmit`, environ 660 tokens selon `plugin details` — environ 420 réellement en contexte : `release` et `reaudit`, qui ne se lancent que sur demande, n'y sont pas.
 
 Depuis un clone, la suite déterministe :
 
