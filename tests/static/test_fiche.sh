@@ -68,6 +68,7 @@ for key in "besoin" "pour qui" "hors périmètre" "critères de succès" "nom" "
   expect_output "fiche vide : « $key » à demander" "à demander : $key\$"
 done
 expect_output "fiche vide : aucun composant" 'aucun composant'
+expect_no_output "fiche vide : aucune estimation des évaluations sans phrase citée" 'estimation'
 expect_no_output "fiche vide : jamais complète" '^fiche : complète'
 [[ $(sum "$fiche") == "$before" ]] && pass "fiche-check n'écrit rien" || fail "fiche-check n'écrit rien"
 
@@ -141,6 +142,36 @@ expect_output "PostToolUse fail-closed : le refus de add-hook, relevé" 'PostToo
 sed -i 's/^- événement : .*/- événement : [dit] PreToolUse/' "$fiche"
 run_pp fiche-check "$dir"
 expect_pp "rétablie : complète" 0
+
+echo "# fiche-check : le coût des évaluations, compté sur les phrases citées"
+# One case per quoted phrase, three runs each: the green pass at two arms, the red at one; the rate
+# of eval-plan. A plugin-research fiche counted « 8 à 10 sessions, plafond 2 USD » for 8 cases:
+# 72 sessions, and the chain could run none of them (2026-12-01).
+sed -i 's/^- phrases qui le déclenchent : .*/- phrases qui le déclenchent : [dit] « bloque le push », « pas de push sur main », « garde la branche »/;
+  s/^- phrases voisines qui ne le déclenchent pas : .*/- phrases voisines qui ne le déclenchent pas : [ajouté] « pousse ma branche »/' "$fiche"
+run_pp fiche-check "$dir"
+expect_pp "phrases citées, évaluations « Non » : complète" 0
+sed -i 's/^- évaluations payantes : .*/- évaluations payantes : …/' "$fiche"
+run_pp fiche-check "$dir"
+expect_output "évaluations à demander : l'estimation, comptée sur les phrases" 'évaluations payantes — estimation.*4 cas.*24 sessions.*3,12 à 5,52 USD'
+expect_output "évaluations à demander : avec la passe rouge, 9 sessions par cas" '36 sessions.*4,68 à 8,28 USD'
+sed -i 's/^- évaluations payantes : .*/- évaluations payantes : [dit] Oui, 4 sessions, 0,30 à 0,90 USD, plafond 2 USD, compte de ce poste/' "$fiche"
+run_pp fiche-check "$dir"
+expect_pp "plafond sous la passe verte : incomplète" 1
+expect_output "plafond sous la passe verte : relevé, avec l'estimation" 'évaluations payantes : plafond 2 USD sous .*24 sessions.*3,12 à 5,52 USD'
+sed -i 's/plafond 2 USD/plafond 2,5 USD/' "$fiche"
+run_pp fiche-check "$dir"
+expect_output "plafond décimal sous la passe verte : relevé" 'plafond 2,5 USD sous'
+sed -i 's/plafond 2,5 USD/plafond 3,5 USD/' "$fiche"
+run_pp fiche-check "$dir"
+expect_pp "plafond entre les deux estimations de la passe verte : complète, l'avertissement est celui d'eval-plan" 0
+sed -i 's/plafond 3,5 USD/plafond 9 USD/' "$fiche"
+run_pp fiche-check "$dir"
+expect_pp "plafond au-dessus de la passe verte : complète" 0
+expect_no_output "plafond suffisant : aucune estimation en écart" 'estimation|sous '
+sed -i 's/^- évaluations payantes : .*/- évaluations payantes : [dit] Non/' "$fiche"
+run_pp fiche-check "$dir"
+expect_pp "rétablie, évaluations « Non » : complète" 0
 
 echo "# add-hook --dry-run : sans plugin"
 run_pp add-hook "$work/pas-encore" --name garde-push --event PreToolUse --matcher Bash --mode fail-closed --dry-run

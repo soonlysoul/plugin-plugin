@@ -39,7 +39,7 @@ In this order, one question per call:
 5. For each hook: its event, its tools, fail-open or fail-closed, its context; one example it must catch and one it must let through, Soon's words — they become the inputs of its red test. Then copy the `portée` line that `fiche-check` gives: the text of `add-hook --dry-run`.
 6. For each agent: its model, its tools, the folders it writes.
 7. For each skill: the phrases that must trigger it and the near ones that must not, verbatim — they go into its description and its eval cases —, the neighbour skill it is not, and whether it needs Bash.
-8. Paid evaluations: « Non » recommended — the static trigger check is free. When Soon chooses them, the sessions, the range in USD (0.07 to 0.23 per session), the cap and the paying account go on the line.
+8. Paid evaluations: « Non » recommended — the static trigger check is free. Quote in the question the estimate `fiche-check` gives: one case per quoted phrase, three runs, the green pass at two arms and the red at one, at `eval-plan`'s rate. When Soon chooses them, those sessions and that range, the cap and the paying account go on the line; a cap under the green pass's low estimate is refused.
 
 « ça suffit, génère »: each line left takes its recommended value, `bash <pp> delegate <folder> --question "<line>" --choice "<value>" --reason "<reason>"`, marked `[hypothèse]`. At ten questions, say so and propose it.
 

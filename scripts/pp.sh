@@ -433,6 +433,7 @@ fiche_word() {
 # fiche_gaps <fiche>: what is missing, one line each; nothing when the fiche is complete.
 fiche_gaps() {
   local fiche=$1 line key value kind="" name="" mini=0 components=0 expected section="" scope rc
+  local phrases=0 evals="" cap=""
   local -a want=() seen=()
   local -A got=()
   grep -qE '^- plugin : ' "$fiche" && mini=1
@@ -478,6 +479,7 @@ fiche_gaps() {
         key=${line#- } key=${key%% : *} value=$(fiche_value "$line")
         if [[ $value == … ]]; then
           echo "à demander : ${section:+$section — }$key"
+          [[ -n $section || $key != "évaluations payantes" ]] || evals=ask
           got[$key]=""
           continue
         fi
@@ -487,6 +489,11 @@ fiche_gaps() {
           continue
         fi
         got[$key]=${value#\[*\] }
+        # One eval case per phrase quoted « … » in a skill's two phrase lines (new, step 1, 7).
+        case "$kind|$key" in
+          "skill|phrases qui le déclenchent" | "skill|phrases voisines qui ne le déclenchent pas")
+            phrases=$((phrases + $(grep -o '«' <<<"$value" | wc -l))) ;;
+        esac
         case "$section|$key" in
           "|nom")
             local error
@@ -496,7 +503,13 @@ fiche_gaps() {
           "|évaluations payantes")
             case $(fiche_word "$value") in
               Non | non) ;;
-              Oui | oui) [[ $value == *plafond* ]] || echo "évaluations payantes : « Oui » sans plafond ; sessions, fourchette, plafond en USD et compte attendus" ;;
+              Oui | oui)
+                if [[ $value =~ plafond[^0-9]*([0-9]+([.,][0-9]+)?) ]]; then
+                  evals=oui cap=${BASH_REMATCH[1]}
+                else
+                  echo "évaluations payantes : « Oui » sans plafond ; sessions, fourchette, plafond en USD et compte attendus"
+                fi
+                ;;
               *) echo "évaluations payantes : « Non » ou « Oui » en tête, attendu" ;;
             esac
             ;;
@@ -504,6 +517,18 @@ fiche_gaps() {
         ;;
     esac
   done < <(sed -n '/^## Plugin$/,$p' "$fiche")
+  # The cost of the suite, at the rate of eval-plan: three runs a case, the green pass at two arms,
+  # the red one at one. Asked, the estimate is given; a cap under the green pass's low estimate can
+  # pay for none of it.
+  if ((phrases > 0)) && [[ -n $evals ]]; then
+    local green=$((phrases * 6)) all=$((phrases * 9)) estimate
+    estimate="$phrases cas, un par phrase citée, × 3 exécutions : passe verte à 2 bras, $green sessions, $(usd "$(LC_ALL=C awk -v s="$green" -v c="$COST_LOW" 'BEGIN { print s * c }')") à $(usd "$(LC_ALL=C awk -v s="$green" -v c="$COST_HIGH" 'BEGIN { print s * c }')") USD ; avec la passe rouge à 1 bras, $all sessions, $(usd "$(LC_ALL=C awk -v s="$all" -v c="$COST_LOW" 'BEGIN { print s * c }')") à $(usd "$(LC_ALL=C awk -v s="$all" -v c="$COST_HIGH" 'BEGIN { print s * c }')") USD (tarif d'eval-plan, $(usd "$COST_LOW") à $(usd "$COST_HIGH") USD par session)"
+    if [[ $evals == ask ]]; then
+      echo "évaluations payantes — estimation, si « Oui » : $estimate"
+    elif LC_ALL=C awk -v c="${cap/,/.}" -v s="$green" -v l="$COST_LOW" 'BEGIN { exit !(c < s * l) }'; then
+      echo "évaluations payantes : plafond $cap USD sous la passe verte, qui n'en paierait rien : $estimate"
+    fi
+  fi
   ((mini || components > 0)) || echo "aucun composant : l'interview en propose au moins un (pp.sh fiche-add)"
   ((!mini || components > 0)) || echo "aucun composant : la mini-fiche porte celui qu'on ajoute (pp.sh fiche-add)"
 }
