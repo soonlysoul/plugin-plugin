@@ -47,6 +47,19 @@ while IFS= read -r category; do
   grep -qF -- "\`$category\`" <<<"$checks" && pass "check $category : une règle" || fail "check $category : une règle" "aucun « Contrôle » ne cite \`$category\`"
 done < <(grep -oE "[\"'#]\[[^]\"'\$]+\]" "$PLUGIN_ROOT/scripts/lib/check.sh" | cut -c2- | sort -u)
 
+echo "# R10 : le contrôle du parcours et ses marques"
+# shellcheck source=../headers.sh
+source "$PLUGIN_ROOT/tests/headers.sh"
+r10_check=$(awk '/^### R10 /{ on = 1 } /^### R11 /{ on = 0 } on' "$MODEL" | awk '
+  /^- \*\*Contrôle\*\* : / { on = 1; line = $0; next } on && /^(- |#|$)/ { print line; exit } on { sub(/^ +/, " "); line = line $0 }')
+for mark in "${R10_INTERVIEW-}" "${R10_FICHE-}" "${R10_OUTGOING-}"; do
+  [[ -n $mark && $r10_check == *"$mark"* ]] && pass "R10 nomme la marque du contrôle « ${mark} »" \
+    || fail "R10 nomme la marque du contrôle « ${mark:-?} »" "contrôle de R10 : ${r10_check:0:300}"
+done
+declare -F skill_interaction_errors >/dev/null && grep -q 'skill_interaction_errors' <<<"$(declare -f skill_structure_errors)" \
+  && pass "R10 : le contrôle est une règle de structure, appliquée par check et check-skill" \
+  || fail "R10 : le contrôle est une règle de structure, appliquée par check et check-skill"
+
 echo "# chaque fait cité est dans la base"
 cited=$(items '- **Faits** : ' | grep -oE '`[a-z0-9-]+`' | tr -d '`' | sort -u)
 [[ -n $cited ]] && pass "des faits sont cités" || fail "des faits sont cités" "aucune ligne « - **Faits** : `…` »"

@@ -34,7 +34,13 @@ when_to_use: "When a note under docs/ is asked for."
 
 # Write a note
 
-Ask for the subject, then let the essai-writer agent write the note.
+## 1. Interview
+
+Ask for the subject.
+
+## 2. Write
+
+Let the essai-writer agent write the note.
 SKILL
   cat >"$d/agents/essai-reader.md" <<'AGENT'
 ---

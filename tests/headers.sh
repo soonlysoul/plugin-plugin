@@ -61,6 +61,38 @@ skill_structure_errors() {
   if grep -qE '\$[0-9]' "$file"; then
     echo "\$0-\$9 présent, substitué comme argument du skill : $(grep -nE '\$[0-9]' "$file" | head -n 1)"
   fi
+  skill_interaction_errors "$file"
+}
+
+# R10, the path of a skill that asks: its questions in the step whose title holds R10_INTERVIEW
+# (or R10_FICHE), its one approval in the step whose title holds R10_FICHE; a line that asks, or
+# asks for « Oui », anywhere else carries R10_OUTGOING — a gesture that leaves the machine, a spend
+# absent from the fiche, a destructive gesture. A line that says not to ask is no question.
+R10_INTERVIEW=Interview
+R10_FICHE=Fiche
+R10_OUTGOING='[outgoing]'
+
+# skill_interaction_errors <SKILL.md>: one line per question or approval out of its step.
+skill_interaction_errors() {
+  awk -v interview="$R10_INTERVIEW" -v fiche="$R10_FICHE" -v outgoing="$R10_OUTGOING" '
+    NR == 1 && /^---$/ { head = 1; next }
+    head { if (/^---$/) head = 0; next }
+    /^```/ { code = !code }
+    !code && /^## / { h2 = $0; h3 = ""; next }
+    !code && /^###+ / { h3 = $0; next }
+    index($0, outgoing) { next }
+    {
+      low = tolower($0)
+      negated = low ~ /(never|not|no|nothing|without|n.t)[[:space:]]+(to[[:space:]]+)?(ask|askuserquestion)/
+      asks = !negated && ($0 ~ /AskUserQuestion/ || low ~ /(^|[^[:alnum:]_])ask(s|ed|ing)?([^[:alnum:]_]|$)/)
+      approves = index($0, "« Oui »") > 0
+      step = h2 " " h3
+      quote = substr($0, 1, 60)
+      if (asks && !index(step, interview) && !index(step, fiche))
+        printf "ligne %d : question hors de l'\''étape %s (« %s ») ; %s pour un geste qui sort du poste, une dépense hors de la fiche ou un geste destructif (R10)\n", NR, interview, quote, outgoing
+      if (approves && !index(step, fiche))
+        printf "ligne %d : accord (« Oui ») hors de l'\''étape %s (« %s ») ; %s pour un geste qui sort du poste, une dépense hors de la fiche ou un geste destructif (R10)\n", NR, fiche, quote, outgoing
+    }' "$1"
 }
 
 # skill_style_errors <SKILL.md>: one line per broken rule of the house style.

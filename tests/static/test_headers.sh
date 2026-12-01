@@ -34,6 +34,26 @@ for broken in bracket colon list duplicate quote unclosed noopen; do
   if read_frontmatter "$work/$broken.md"; then fail "refuse $broken"; else pass "refuse $broken ($FM_ERROR)"; fi
 done
 
+echo "# R10 : une question dans l'interview, un accord sur la fiche, [outgoing] pour ce qui sort"
+mkdir -p "$work/r10/demo"
+r10() {
+  printf -- '---\nname: demo\ndescription: "Démo."\n---\n\n%s\n' "$1" >"$work/r10/demo/SKILL.md"
+  R10_ERRORS=$(skill_structure_errors "$work/r10/demo/SKILL.md")
+}
+clean() { r10 "$2"; [[ -z $R10_ERRORS ]] && pass "$1" || fail "$1" "$R10_ERRORS"; }
+flagged() { r10 "$2"; grep -qE -- "$3" <<<"$R10_ERRORS" && pass "$1" || fail "$1" "attendu : $3 ; obtenu : ${R10_ERRORS:-rien}"; }
+clean "question dans l'étape Interview" $'# Demo\n\n## 2. Interview\n\nAsk one question per call with AskUserQuestion.'
+clean "question dans une sous-section de l'Interview" $'## 2. Interview\n\n### The name\n\nAsk for the name.'
+clean "accord dans l'étape Fiche" $'## 3. Fiche\n\nAsk for the one approval: « Non » then « Oui ».'
+clean "aucune question" $'## 1. Build\n\nRun the suite, then commit.'
+clean "une ligne qui dit de ne pas demander" $'## 4. Chain\n\nNever ask until the bilan. Without AskUserQuestion, take the recommended values.'
+clean "un geste qui sort, marqué [outgoing]" $'## 6. Publish\n\n[outgoing] Ask Soon « Oui » for each GitHub gesture.'
+flagged "question hors de l'interview" $'## 4. Chain\n\nAsk Soon which name to use.' "^ligne 8 : question hors de l'étape Interview"
+flagged "accord après la fiche" $'## 3. Fiche\n\nOne approval.\n\n## 5. Commit\n\nAsk « Oui » before committing.' "^ligne 12 : accord \\(« Oui »\\) hors de l'étape Fiche"
+flagged "question avant toute étape" $'**Questions.** Put a choice in AskUserQuestion.' "^ligne 6 : question hors de l'étape Interview"
+flagged "« Oui » dans l'interview : un accord hors de la fiche" $'## 2. Interview\n\nAsk « Oui » to go on.' "accord \\(« Oui »\\) hors de l'étape Fiche"
+flagged "le défaut cite la marque qui l'exempte" $'## 4. Chain\n\nAsk Soon.' '\[outgoing\]'
+
 echo "# skills et agents du plugin"
 shopt -s nullglob
 for file in "$PLUGIN_ROOT"/skills/*/SKILL.md; do
