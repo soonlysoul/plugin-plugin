@@ -1,8 +1,8 @@
 ---
 name: new
-description: "Start a new Claude Code plugin of Soon's model, from the need to a green, committed plugin. Use when Soon wants a new plugin, or to resume one being made: « je veux un plugin qui… », « crée un plugin pour… », « reprends le plugin en cours »; not for adding one component to an existing plugin (add), checking a plugin (check) or publishing (release)."
+description: "Start a new plugin of Soon's model, from the need to a green, committed plugin. Use when Soon wants one, or to resume it: « je veux un plugin qui… », « crée un plugin pour… », « reprends le plugin en cours »; not for adding a component (add), checking (check) or publishing (release)."
 argument-hint: "[dossier cible] [besoin en une phrase]"
-when_to_use: "Before any file of the plugin exists, or to resume it."
+when_to_use: "Before the plugin exists, or to resume it."
 ---
 
 # A new plugin
