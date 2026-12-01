@@ -2,7 +2,7 @@
 
 2026-10-20 · Soon · PRD : [PRD.md](PRD.md) · Plan : [PLAN.md](PLAN.md)
 
-**Statut : REVUE** — approuvé le 2026-11-01, modifié depuis : à réapprouver.
+**Statut : APPROUVÉ** le 2026-12-01 (« Oui »).
 
 Ce document décrit plugin-plugin tel qu'il est construit à la clôture de 0.1.0, révisé le 2026-10-23 par la phase 19, le 2026-10-26 par la phase 22 et le 2026-10-28 par la phase 23. Les décisions qui le fondent — principes, tests, évaluations, publication, ré-audit, ce qui est écarté et ce qui le rouvrirait — sont celles de la section « Décisions architecturales » du plan ; elles ne sont pas recopiées ici. Le modèle de plugin a sa seule source dans [MODEL.md](MODEL.md) (décision i).
 
