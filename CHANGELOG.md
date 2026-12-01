@@ -10,6 +10,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 - Évaluations, `eval-run` : le passage est arrêté, avec ses sessions, au premier avertissement de `claude plugin eval` — cas du même nom, dossier vide, outil refusé —, au lieu d'être lu à la fin, quand il a déjà coûté.
 - Évaluations : un droit de `--allow-tools` vaut pour tout un passage. Quand les cas ne déclarent pas les mêmes outils gardés, chacun tourne dans son propre passage, avec ses seuls droits ; le plafond vaut pour l'ensemble, chaque passage reçoit ce qui en reste, et un verdict les réunit.
 
+### Modifié
+
+- `consent-capture` : une annonce de geste attend 24 heures une réponse, au lieu de 30 minutes (choix de Soon). À la publication de 0.1.10, le « oui » était arrivé 7 h 18 après l'annonce, retirée entre-temps, et l'étape avait dû être annoncée de nouveau. Le garde ne laisse toujours passer que la commande annoncée, une fois, et toute autre réponse retire l'annonce.
+
 ## [0.1.10] — 2026-11-23
 
 ### Corrigé

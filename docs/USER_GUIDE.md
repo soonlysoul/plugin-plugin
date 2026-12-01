@@ -67,7 +67,7 @@ Ne se lance que sur votre demande explicite, `/plugin-plugin:release <dossier>`.
 
    La version s'écrit aussi dans le README du plugin.
 3. **Rien à publier, des descriptions en retard** : la répétition propose un alignement seul, sans version, ni CHANGELOG, ni étiquette.
-4. **La publication**, à votre demande, avance étape par étape. Chaque étape est annoncée avec ses commandes, puis sa question : choisissez **« Oui »** pour la lancer, ou tapez « oui », littéralement. Toute autre réponse la retire — « Non », une note jointe à « Oui », un autre texte —, et une annonce sans réponse pendant trente minutes aussi. Échap, ou une notification de Claude Code comme la fin d'une tâche de fond, n'est pas une réponse : l'annonce attend toujours la vôtre.
+4. **La publication**, à votre demande, avance étape par étape. Chaque étape est annoncée avec ses commandes, puis sa question : choisissez **« Oui »** pour la lancer, ou tapez « oui », littéralement. Toute autre réponse la retire — « Non », une note jointe à « Oui », un autre texte —, et une annonce sans réponse pendant vingt-quatre heures aussi. Échap, ou une notification de Claude Code comme la fin d'une tâche de fond, n'est pas une réponse : l'annonce attend toujours la vôtre.
 5. La marketplace `soon` ne change que par une PR, pour un ajout comme pour un alignement. **La fusion est à vous.**
 6. À la fin : la commande d'installation ou de mise à jour ; après un alignement, `claude plugin marketplace update soon`, une fois la PR fusionnée.
 

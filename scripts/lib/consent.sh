@@ -7,9 +7,11 @@
 #                 refus or expiré, step id, date of the announcement, sha256[, quote]
 #   gestures.log  the outcome of each gesture, written by pp.sh only
 
-# An announcement left unanswered for longer than this is withdrawn (read by consent-capture).
+# An announcement left unanswered for longer than this is withdrawn (read by consent-capture):
+# a night, at least — the « oui » to 0.1.10 came 7 h 18 after its announcement (choice of Soon,
+# 2026-12-01).
 # shellcheck disable=SC2034
-CONSENT_MAX_AGE_NS=$((30 * 60 * 1000000000))
+CONSENT_MAX_AGE_NS=$((24 * 3600 * 1000000000))
 
 # consent_question <step id>: the question pp.sh announces for Claude to put in AskUserQuestion,
 # whose answer consent-capture reads in PostToolUse, keyed by this exact text.

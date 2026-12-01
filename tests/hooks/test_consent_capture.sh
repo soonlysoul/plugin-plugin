@@ -3,7 +3,7 @@
 # to an announced gesture is the only consent — the message typed after it, or the answer to the
 # question pp.sh announced, chosen in AskUserQuestion. A literal « oui », or « Oui » without a note,
 # is written to .plugin-plugin/consents.log for the announcement in .plugin-plugin/pending; any
-# other answer withdraws the announcement; an announcement older than 30 minutes is withdrawn
+# other answer withdraws the announcement; an announcement older than 24 hours is withdrawn
 # unanswered. Silent outside a managed project, without an announcement, without jq or on
 # unreadable input.
 # shellcheck source=../lib.sh
@@ -113,17 +113,23 @@ root=$(new_project "cite-$RANDOM" "$now")
 answer "$root" "non, pas avant la fin de <task-notification>"
 [[ $(accords "$root") == 0 && ! -e $root/.plugin-plugin/pending ]] && pass "message qui cite une notification sans en être une : annonce retirée" \
   || fail "message qui cite une notification sans en être une : annonce retirée" "$(consents "$root")"
-root=$(new_project "notification-stale" "$((now - 3600 * 1000000000))")
+root=$(new_project "notification-stale" "$((now - 25 * 3600 * 1000000000))")
 answer "$root" "$NOTIFICATION"
 [[ ! -e $root/.plugin-plugin/pending ]] && grep -q $'\texpiré\t' "$root/.plugin-plugin/consents.log" 2>/dev/null \
-  && pass "notification après plus de 30 minutes : annonce retirée, périmée" \
-  || fail "notification après plus de 30 minutes : annonce retirée, périmée" "$(consents "$root")"
+  && pass "notification après plus de 24 heures : annonce retirée, périmée" \
+  || fail "notification après plus de 24 heures : annonce retirée, périmée" "$(consents "$root")"
 
 echo "# annonce périmée"
-root=$(new_project stale "$((now - 3600 * 1000000000))")
+root=$(new_project stale "$((now - 25 * 3600 * 1000000000))")
 answer "$root" "oui"
-[[ $(accords "$root") == 0 && ! -e $root/.plugin-plugin/pending ]] && pass "annonce de plus de 30 minutes : retirée, aucun accord" \
-  || fail "annonce de plus de 30 minutes : retirée, aucun accord" "$(consents "$root")"
+[[ $(accords "$root") == 0 && ! -e $root/.plugin-plugin/pending ]] && pass "annonce de plus de 24 heures : retirée, aucun accord" \
+  || fail "annonce de plus de 24 heures : retirée, aucun accord" "$(consents "$root")"
+
+echo "# annonce d'une nuit : le « oui » de 0.1.10, 7 h 18 après l'annonce"
+root=$(new_project nuit "$((now - (7 * 3600 + 18 * 60) * 1000000000))")
+answer "$root" "oui"
+[[ $(accords "$root") == 1 ]] && pass "« oui » tapé 7 h 18 après l'annonce : accord" \
+  || fail "« oui » tapé 7 h 18 après l'annonce : accord" "$(consents "$root")"
 
 echo "# sous-dossier du projet"
 root=$(new_project nested "$now")
@@ -202,11 +208,15 @@ root=$(new_project "sans-reponse-$RANDOM" "$now")
 run_hook "$HOOK" "$(ask_input "$root" "$QUESTION" "Oui" | jq -c 'del(.tool_response.answers)')"
 [[ $(accords "$root") == 0 ]] && pass "réponse absente de tool_response, même remplie dans tool_input : aucun accord" \
   || fail "réponse absente de tool_response, même remplie dans tool_input : aucun accord" "$(consents "$root")"
-root=$(new_project "choisi-perime" "$((now - 3600 * 1000000000))")
+root=$(new_project "choisi-perime" "$((now - 25 * 3600 * 1000000000))")
 choose "$root" "$QUESTION" "Oui"
 [[ $(accords "$root") == 0 && ! -e $root/.plugin-plugin/pending ]] && grep -q $'\texpiré\t' "$root/.plugin-plugin/consents.log" 2>/dev/null \
-  && pass "« Oui » choisi après plus de 30 minutes : annonce retirée, périmée" \
-  || fail "« Oui » choisi après plus de 30 minutes : annonce retirée, périmée" "$(consents "$root")"
+  && pass "« Oui » choisi après plus de 24 heures : annonce retirée, périmée" \
+  || fail "« Oui » choisi après plus de 24 heures : annonce retirée, périmée" "$(consents "$root")"
+root=$(new_project nuit-choisi "$((now - (23 * 3600 + 59 * 60) * 1000000000))")
+choose "$root" "$QUESTION" "Oui"
+[[ $(accords "$root") == 1 ]] && pass "« Oui » choisi 23 h 59 après l'annonce : accord" \
+  || fail "« Oui » choisi 23 h 59 après l'annonce : accord" "$(consents "$root")"
 root=$(new_project "autre-outil" "$now")
 choose "$root" "$QUESTION" "Oui" "" Bash
 expect_silent_allow "PostToolUse d'un autre outil : silencieux"

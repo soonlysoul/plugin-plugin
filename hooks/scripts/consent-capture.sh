@@ -6,7 +6,7 @@
 # PostToolUse, keyed by that exact text. A literal « oui » typed, or « Oui » chosen without a note,
 # is written to .plugin-plugin/consents.log for the announcement in .plugin-plugin/pending, which
 # gesture-guard then lets through once; any other message or answer withdraws the announcement; one
-# left unanswered for 30 minutes is withdrawn. Claude is told which. A notification Claude Code
+# left unanswered for 24 hours is withdrawn. Claude is told which. A notification Claude Code
 # submits itself (<task-notification>…) is no answer, nor a question closed by Escape, which
 # reaches no hook: the announcement still waits.
 # Inert outside a managed project and without an announcement: installed for the account, the hook
@@ -47,7 +47,7 @@ fi
 if (($(date +%s%N) - PENDING_DATE > CONSENT_MAX_AGE_NS)); then
   rm -f "$state/pending"
   answer expiré
-  tell "l'annonce « $PENDING_ID » est restée plus de 30 minutes sans réponse ; elle est retirée sans accord. Ne pas lancer le geste : l'annoncer de nouveau."
+  tell "l'annonce « $PENDING_ID » est restée plus de 24 heures sans réponse ; elle est retirée sans accord. Ne pas lancer le geste : l'annoncer de nouveau."
 elif [[ ${prompt#"${prompt%%[![:space:]]*}"} == '<task-notification>'* ]]; then
   tell "une notification de Claude Code n'est pas une réponse : l'annonce « $PENDING_ID » attend toujours celle de Soon. Ne pas lancer le geste avant son « oui »."
 elif ((yes)); then
