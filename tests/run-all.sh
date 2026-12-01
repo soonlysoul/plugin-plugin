@@ -17,12 +17,41 @@ OVER_BUDGET=fail
 
 passed=() failed=() skipped=() blocked=() alerts=()
 
+# The suites run side by side, RUN_ALL_JOBS at a time (the processors by default; 1 runs them one
+# by one), each output kept and printed under its title, in the order of the files. The tests of
+# the hooks run first, alone: they measure a hook's latency, which a loaded machine would skew.
+jobs=${RUN_ALL_JOBS:-$(nproc 2>/dev/null || echo 4)}
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || jobs=4
+logs=$(mktemp -d) || exit 2
+trap 'rm -rf "$logs"' EXIT
 shopt -s nullglob
-for suite in tests/static/test_*.sh tests/hooks/test_*.sh tests/integration/test_*.sh tests/project/test_*.sh; do
-  printf '\n== %s\n' "$suite"
-  if bash "$suite"; then passed+=("$suite"); else failed+=("$suite"); fi
-done
+suites=(tests/static/test_*.sh tests/hooks/test_*.sh tests/integration/test_*.sh tests/project/test_*.sh)
+alone=(tests/hooks/test_*.sh)
 shopt -u nullglob
+# run_one <index>: the suite's output and exit code under $logs.
+run_one() {
+  bash "${suites[$1]}" >"$logs/$1.out" 2>&1
+  echo $? >"$logs/$1.rc"
+}
+for i in "${!suites[@]}"; do
+  [[ " ${alone[*]} " == *" ${suites[i]} "* ]] && run_one "$i"
+done
+running=0
+for i in "${!suites[@]}"; do
+  [[ " ${alone[*]} " == *" ${suites[i]} "* ]] && continue
+  run_one "$i" &
+  running=$((running + 1))
+  if ((running >= jobs)); then
+    wait -n
+    running=$((running - 1))
+  fi
+done
+wait
+for i in "${!suites[@]}"; do
+  printf '\n== %s\n' "${suites[i]}"
+  cat "$logs/$i.out"
+  if [[ $(cat "$logs/$i.rc" 2>/dev/null) == 0 ]]; then passed+=("${suites[i]}"); else failed+=("${suites[i]}"); fi
+done
 
 # The official validator only checks what its target names: the root is the marketplace
 # manifest, plugin.json is the plugin manifest, agents/ and skills/ are the components.

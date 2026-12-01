@@ -16,7 +16,7 @@ Address the user in French unless they write in another language.
 - After the approval: scaffold, then each component in the fiche's order, red then green; a local commit after each green suite, made without an approval; never a push, never a release.
 - A blocker — the same command failing twice the same way, a missing prerequisite — stops the chain: `checkpoint block`, then the bilan. An open question a subagent hands back waits for the bilan.
 - Without AskUserQuestion (a subagent, `claude -p`): take every recommended value as a hypothesis, generate with `create --hypotheses`, commit nothing.
-- PRD and ARCHITECTURE are written only when Soon wants them; the approved fiche stands for both.
+- PRD and ARCHITECTURE are written only when Soon wants them, from `${CLAUDE_PLUGIN_ROOT}/templates/PRD.md` and `${CLAUDE_PLUGIN_ROOT}/templates/ARCHITECTURE.md`; the approved fiche stands for both.
 
 The tool of every step is `${CLAUDE_PLUGIN_ROOT}/scripts/pp.sh`, written `<pp>` below.
 

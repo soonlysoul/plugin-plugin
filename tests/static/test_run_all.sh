@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/run-all.sh itself: its exit codes (0, 1, 2), a missing component directory skipped and
 # never passed, the validator and the context cost blocked without claude, the cost budget.
-# Each case runs the suite of a copy of the plugin, without this file, against a claude stub.
+# Each case runs the suite of a minimal copy of the plugin against a claude stub.
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 SUITE=test_run_all
@@ -28,17 +28,24 @@ esac
 EOF
 chmod +x "$work/stub/claude"
 
-# copy_plugin <name>: a copy of the plugin without VCS nor build output.
+# copy_plugin <name>: a minimal copy of the plugin — its manifests and root files, the harness
+# (tests/run-all.sh and what the suites source) and test_manifest.sh, its component folders kept
+# empty. The cases exercise run-all.sh, not the plugin's other suites, which run on their own: a
+# full copy ran them all again at each case, and in each plugin created (phase 28).
 copy_plugin() {
   local copy="$work/$1" entry
-  mkdir "$copy"
-  for entry in "$PLUGIN_ROOT"/* "$PLUGIN_ROOT"/.[!.]*; do
-    case ${entry##*/} in .git | build | .superpowers | .shots) continue ;; esac
-    cp -R "$entry" "$copy/"
+  mkdir -p "$copy/tests/static"
+  cp -R "$PLUGIN_ROOT/.claude-plugin" "$copy/"
+  for entry in LICENSE README.md CHANGELOG.md PROGRESS.md .gitignore; do
+    [[ -e $PLUGIN_ROOT/$entry ]] && cp "$PLUGIN_ROOT/$entry" "$copy/"
   done
-  # Neither this test (it would recurse) nor its guard's, nor the integration tests, which create
-  # plugins and need claude: the copies only exercise run-all.sh.
-  rm -rf "$copy/tests/static/test_run_all.sh" "$copy/tests/static/test_run_all_guard.sh" "$copy/tests/integration"
+  for entry in run-all.sh lib.sh headers.sh mcp.sh; do
+    [[ -e $PLUGIN_ROOT/tests/$entry ]] && cp "$PLUGIN_ROOT/tests/$entry" "$copy/tests/"
+  done
+  cp "$PLUGIN_ROOT/tests/static/test_manifest.sh" "$copy/tests/static/"
+  for entry in skills agents; do
+    [[ -d $PLUGIN_ROOT/$entry ]] && mkdir "$copy/$entry"
+  done
   printf '%s' "$copy"
 }
 
@@ -69,6 +76,40 @@ expect_output "le coût permanent est affiché" 'ok +coût permanent : 840 token
 
 run_suite "$intact" PATH="$work/stub:$PATH" PLUGIN_UNDER_TEST="$work/nope"
 expect_run "PLUGIN_UNDER_TEST hérité : la suite vérifie quand même son propre dossier" 0
+
+echo "# suites en parallèle, sorties dans l'ordre"
+para=$(copy_plugin para)
+mkdir -p "$para/tests/hooks" "$para/tests/integration"
+# Three slow suites (0.5 s each) and a hook test: run side by side, the whole takes about one of them; the
+# hook tests first, alone — they measure latency —, and every output in the order of the files.
+for n in 1 2 3; do
+  printf '#!/usr/bin/env bash\nsleep 0.5\necho "sortie de lente-%s"\n' "$n" >"$para/tests/integration/test_lente_$n.sh"
+done
+# The hook test waits a little before looking: run beside the slow suites, it would see their marks.
+printf '#!/usr/bin/env bash\nsleep 0.2\n[[ -z $(ls "%s"/started-* 2>/dev/null) ]] && echo "hook seul" || echo "hook pas seul"\n' "$work/para-mark" >"$para/tests/hooks/test_seul.sh"
+for n in 1 2 3; do
+  sed -i "2i mkdir -p \"$work/para-mark\" \&\& : >\"$work/para-mark/started-$n\"" "$para/tests/integration/test_lente_$n.sh"
+done
+printf '#!/usr/bin/env bash\necho "sortie de échoue"\nexit 1\n' >"$para/tests/integration/test_echoue.sh"
+rm -rf "$work/para-mark"
+start=$(date +%s%N)
+run_suite "$para" PATH="$work/stub:$PATH"
+elapsed=$((($(date +%s%N) - start) / 1000000))
+((elapsed < 1400)) && pass "trois suites de 0,5 s en parallèle : ${elapsed} ms" || fail "trois suites de 0,5 s en parallèle" "${elapsed} ms, 1 500 ou plus en série"
+expect_output "les tests des hooks tournent seuls, avant les autres" '^hook seul$'
+order=$(grep -E '^== tests/' <<<"$RUN_OUTPUT" | tr '\n' ' ')
+[[ $order == *"test_manifest.sh"*"tests/hooks/test_seul.sh"*"test_echoue.sh"*"test_lente_1.sh"*"test_lente_2.sh"*"test_lente_3.sh"* ]] \
+  && pass "les sorties dans l'ordre des fichiers" || fail "les sorties dans l'ordre des fichiers" "$order"
+grep -A1 -E '^== tests/integration/test_lente_2\.sh$' <<<"$RUN_OUTPUT" | grep -qx 'sortie de lente-2' \
+  && pass "chaque sortie sous son titre" || fail "chaque sortie sous son titre" "$(grep -A2 'lente_2' <<<"$RUN_OUTPUT" | tr '\n' '|')"
+expect_run "une suite en échec, en parallèle : exit 1" 1
+expect_output "la suite en échec nommée au bilan" '^  - tests/integration/test_echoue\.sh$'
+rm -rf "$work/para-mark"
+start=$(date +%s%N)
+run_suite "$para" PATH="$work/stub:$PATH" RUN_ALL_JOBS=1
+elapsed=$((($(date +%s%N) - start) / 1000000))
+((elapsed >= 1500)) && pass "RUN_ALL_JOBS=1 : en série, ${elapsed} ms" || fail "RUN_ALL_JOBS=1 : en série" "${elapsed} ms"
+expect_output "RUN_ALL_JOBS=1 : les hooks d'abord, seuls" '^hook seul$'
 
 echo "# dossiers de composants absents"
 bare=$(copy_plugin bare)
