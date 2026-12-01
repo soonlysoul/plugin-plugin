@@ -9,6 +9,10 @@
 #   init-state DIR
 #   check-name NAME
 #   check PLUGIN
+#   inventory [PLUGINS-DIR]
+#   check-triggers PLUGIN SKILL
+#   cost PLUGIN
+#   economy PLUGIN
 #   delegate DIR --question Q --choice C --reason R
 #   approve DOC --quote MESSAGE
 #   fiche-init DIR [--mini]
@@ -993,6 +997,147 @@ publication_in_progress() {
 }
 
 # A skill or agent header at the model, house style included: every broken rule is named.
+# The account Claude Code reads: its settings, its skills, the plugins installed for it.
+config_dir() { printf '%s' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; }
+
+# installed_plugins: « key<TAB>install path », one per installed plugin.
+installed_plugins() {
+  jq -r '.plugins // {} | to_entries[] | .key as $k | .value[]? | [$k, (.installPath // "")] | @tsv' \
+    "$(config_dir)/plugins/installed_plugins.json" 2>/dev/null
+}
+
+# hook_lines <hooks.json> <owner>: « - EVENT [MATCHER] : OWNER (script) », one per hook.
+hook_lines() {
+  jq -r --arg owner "$2" '.hooks // {} | to_entries[] | .key as $e | .value[]? | (.matcher // "") as $m | .hooks[]?
+    | ((.args // [])[0] // .command // "") as $c
+    | "- \($e)\(if $m == "" then "" else " [\($m)]" end) : \($owner) (\(if (.args // []) | length > 0 then ($c | split("/") | last) else $c end))"' \
+    "$1" 2>/dev/null
+}
+
+# skill_lines: « owner<TAB>skill<TAB>description », one per skill installed — by a plugin, owner
+# its name, or in the account, owner « compte ».
+skill_lines() {
+  local key path file
+  while IFS=$'\t' read -r key path; do
+    for file in "$path"/skills/*/SKILL.md; do
+      [[ -f $file ]] && read_frontmatter "$file" 2>/dev/null || continue
+      printf '%s\t%s\t%s\n' "${key%@*}" "$(basename "$(dirname "$file")")" "${FM[description]-}"
+    done
+  done < <(installed_plugins)
+  for file in "$(config_dir)"/skills/*/SKILL.md; do
+    [[ -f $file ]] && read_frontmatter "$file" 2>/dev/null || continue
+    printf 'compte\t%s\t%s\n' "$(basename "$(dirname "$file")")" "${FM[description]-}"
+  done
+}
+
+# inventory [plugins folder]: what is there before the interview, without a question and writing
+# nothing — the names taken, the hooks already set on each event, the skills that could trigger on
+# the same words. The name is checked again on GitHub at the creation.
+cmd_inventory() {
+  local dir=${1:-$HOME/Documents/plugins} names key path hooks="" skills="" owner skill description
+  need jq
+  [[ -d $dir ]] || die "refusé : $dir n'est pas un dossier."
+  printf 'inventaire : aucune question, rien écrit\n'
+  printf 'plugins de %s : %s\n' "$dir" "$(for path in "$dir"/*/.claude-plugin/plugin.json; do
+    [[ -f $path ]] && jq -r '.name // empty | strings' "$path" 2>/dev/null
+  done | sort -u | paste -sd, - | sed 's/,/, /g')"
+  if names=$(gh api "repos/$MARKETPLACE_REPO/contents/.claude-plugin/marketplace.json" \
+    -H "Accept: application/vnd.github.raw+json" 2>/dev/null | jq -r '.plugins[].name' 2>/dev/null) && [[ -n $names ]]; then
+    printf 'noms pris dans soon (GitHub) : %s\n' "$(paste -sd, - <<<"$names" | sed 's/,/, /g')"
+  else
+    printf 'noms pris dans soon (GitHub) : illisible (gh api repos/%s) ; le nom est revérifié à la création\n' "$MARKETPLACE_REPO"
+  fi
+  while IFS=$'\t' read -r key path; do
+    [[ -f $path/hooks/hooks.json ]] && hooks+=$(hook_lines "$path/hooks/hooks.json" "$key")$'\n'
+  done < <(installed_plugins)
+  [[ -f $(config_dir)/settings.json ]] && hooks+=$(hook_lines "$(config_dir)/settings.json" "réglages du compte")$'\n'
+  # A plugin installed in several scopes or versions is one owner: its lines once.
+  hooks=$(grep . <<<"$hooks" | sort -u)
+  if [[ -n $hooks ]]; then printf 'hooks installés, par événement :\n%s\n' "$hooks"
+  else printf 'hooks installés, par événement : aucun\n'; fi
+  while IFS=$'\t' read -r owner skill description; do
+    skills+="- $owner:$skill — ${description:0:110}"$'\n'
+  done < <(skill_lines | sort -t$'\t' -k1,2 -u)
+  if [[ -n $skills ]]; then printf 'skills installés :\n%s' "$skills"
+  else printf 'skills installés : aucun\n'; fi
+}
+
+# phrase_key <phrase>: what a prompt must contain to take a phrase up — lowercased, without a final
+# ellipsis (« je veux un plugin qui… » stands for any end).
+phrase_key() {
+  local key=${1,,}
+  key=${key%…}
+  key=${key%...}
+  key=${key% }
+  printf '%s' "$key"
+}
+
+# check-triggers <plugin> <skill>: the static trigger check (docs/MODEL.md, R18) — free, it runs no
+# session: red while the skill is absent; green once each phrase of Soon its description quotes is
+# taken up by a positive case and by no negative one, its frontier is written, and no other skill
+# of the plugin, of an installed plugin or of the account quotes it.
+cmd_check_triggers() {
+  local plugin=${1:-} skill=${2:-} name file description phrase key case tags prompt owner other text
+  local -a phrases=() gaps=() positive_prompts=() negative_cases=() quoted=()
+  [[ -n $plugin && -n $skill ]] || die "usage : pp.sh check-triggers PLUGIN SKILL"
+  need jq
+  name=$(jq -r '.name // empty | strings' "$plugin/.claude-plugin/plugin.json" 2>/dev/null)
+  [[ -n $name ]] || die "refusé : $plugin n'est pas un plugin (.claude-plugin/plugin.json sans nom)."
+  file="$plugin/skills/$skill/SKILL.md"
+  printf 'check-triggers : %s (%s)\n' "$skill" "$name"
+  if [[ ! -f $file ]]; then
+    printf 'skill absent : skills/%s/SKILL.md\nrouge\n' "$skill"
+    exit 1
+  fi
+  read_frontmatter "$file" || die "refusé : en-tête illisible de $file : $FM_ERROR"
+  description=${FM[description]-}
+  mapfile -t phrases < <(grep -oE '«[^»]*»' <<<"$description" | sed -E 's/^«[[:space:]]*//; s/[[:space:]]*»$//')
+  ((${#phrases[@]})) || gaps+=("aucune phrase de Soon citée en « … » dans la description (R18)")
+  grep -qiE '(^|[^[:alpha:]])(not for|pas pour)[^[:alpha:]]' <<<"$description" \
+    || gaps+=("frontière absente : « Not for … » attendu, le skill voisin nommé (R18)")
+  for case in "$plugin/evals/$skill"/*/case.yaml; do
+    [[ -f $case ]] || continue
+    tags=$(jq -r '(.tags // []) | join(" ")' "$case" 2>/dev/null)
+    prompt=$(jq -r '.execution.prompt // "" | strings' "$case" 2>/dev/null)
+    case " $tags " in
+      *" positive "*) positive_prompts+=("${prompt,,}") ;;
+      *" negative "*) negative_cases+=("$(basename "$(dirname "$case")")"$'\t'"${prompt,,}") ;;
+    esac
+  done
+  # The skills that could trigger on the same words: the plugin's others, the installed ones but
+  # its own installed copy, the account's.
+  for other in "$plugin"/skills/*/SKILL.md; do
+    [[ $other != "$file" ]] && read_frontmatter "$other" 2>/dev/null || continue
+    quoted+=("$name:$(basename "$(dirname "$other")")"$'\t'"${FM[description],,}")
+  done
+  while IFS=$'\t' read -r owner other text; do
+    [[ $owner != "$name" ]] || continue
+    quoted+=("le skill installé $owner:$other"$'\t'"${text,,}")
+  done < <(skill_lines)
+  for phrase in "${phrases[@]}"; do
+    key=$(phrase_key "$phrase")
+    [[ -n $key ]] || continue
+    local hit=0 entry
+    for prompt in "${positive_prompts[@]}"; do [[ $prompt == *"$key"* ]] && hit=1; done
+    ((hit)) || gaps+=("« $phrase » : aucun cas positif ne la reprend (evals/$skill/)")
+    for entry in "${negative_cases[@]}"; do
+      [[ ${entry#*$'\t'} == *"$key"* ]] && gaps+=("« $phrase » : reprise par le cas négatif ${entry%%$'\t'*}")
+    done
+    for entry in "${quoted[@]}"; do
+      [[ ${entry#*$'\t'} == *"$key"* ]] && gaps+=("« $phrase » : citée aussi par ${entry%%$'\t'*}")
+    done
+  done
+  printf 'phrases : %d%s\n' "${#phrases[@]}" "$( ((${#phrases[@]})) && printf ' (« %s »)' "$(join ' », « ' "${phrases[@]}")")"
+  if ((${#gaps[@]})); then
+    printf -- '- %s\n' "${gaps[@]}"
+    printf 'rouge\n'
+  else
+    printf 'vert\n'
+  fi
+  printf "contrôle statique : il écarte ces défauts, il ne prouve pas le déclenchement ; seule une évaluation payante, sur demande, le prouve (pp.sh eval-plan).\n"
+  ((${#gaps[@]} == 0)) || exit 1
+}
+
 cmd_check_skill() {
   local file=${1:-} errors
   [[ -f $file ]] || die "usage : pp.sh check-skill CHEMIN/SKILL.md"
@@ -2066,6 +2211,122 @@ plugin_cost() {
   [[ -z $COST_ROWS ]] || COST_SUMMARY+=" — $(awk -F'\t' '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $1, $2 }' <<<"$COST_ROWS")"
 }
 
+# The budget of a component (docs/MODEL.md, R16): permanent, its description; on invoke, its body.
+BUDGET_ALWAYS=150
+BUDGET_INVOKE=5000
+BUDGET_DESCRIPTION=500
+# Beyond this many lines, a section of a skill's body is detail that reference/ can hold.
+ECONOMY_SECTION_LINES=40
+# A paragraph this long, found in two skills, is worth sharing.
+ECONOMY_PARAGRAPH_CHARS=120
+
+# tokens_of <~N | ~N.Nk>: the count plugin details rounds.
+tokens_of() { awk -v t="${1#\~}" 'BEGIN { gsub(/,/, "", t); n = t + 0; if (t ~ /k$/) n *= 1000; printf "%d", n }'; }
+
+# component_file <plugin> <component>: its kind and file, « skill<TAB>path » or « agent<TAB>path ».
+component_file() {
+  if [[ -f $1/skills/$2/SKILL.md ]]; then printf 'skill\t%s' "$1/skills/$2/SKILL.md"
+  elif [[ -f $1/agents/$2.md ]]; then printf 'agent\t%s' "$1/agents/$2.md"
+  else printf 'composant\t'
+  fi
+}
+
+# cost <plugin>: the cost of each component, measured by claude plugin details, against its budget;
+# alerts, never a failure. A skill set to disable-model-invocation has no description in context
+# (fact skill-disable-model-invocation-not-in-context), whatever plugin details counts.
+cmd_cost() {
+  local plugin=${1:-} name comp always invoke a i kind file line hidden=0 alerts=0 chars
+  local -a lines=()
+  [[ -n $plugin ]] || die "usage : pp.sh cost PLUGIN"
+  need jq
+  name=$(jq -r '.name // empty | strings' "$plugin/.claude-plugin/plugin.json" 2>/dev/null)
+  [[ -n $name ]] || die "refusé : $plugin n'est pas un plugin (.claude-plugin/plugin.json sans nom)."
+  need claude
+  plugin_cost "$plugin" "$name" || die "bloqué : claude plugin details n'a pas donné de coût pour $plugin." 2
+  while IFS=$'\t' read -r comp always invoke; do
+    [[ -n $comp ]] || continue
+    a=$(tokens_of "$always") i=$(tokens_of "$invoke")
+    IFS=$'\t' read -r kind file < <(component_file "$plugin" "$comp")
+    line="- $kind $comp : permanent ~$a"
+    declare -gA FM=()
+    [[ -n $file ]] && read_frontmatter "$file" 2>/dev/null
+    if [[ $kind == skill && ${FM[disable-model-invocation]-} == true ]]; then
+      hidden=$((hidden + a))
+      line+=", hors contexte (disable-model-invocation)"
+    elif ((a > BUDGET_ALWAYS)); then
+      line+=" — alerte : au-delà de $BUDGET_ALWAYS"
+      alerts=$((alerts + 1))
+    fi
+    line+=" ; à l'appel ~$i"
+    if ((i > BUDGET_INVOKE)); then line+=" — alerte : au-delà de $BUDGET_INVOKE"; alerts=$((alerts + 1)); fi
+    if [[ -n ${FM[description]+set} ]]; then
+      chars=${#FM[description]}
+      line+=" ; description $chars caractères"
+      if ((chars > BUDGET_DESCRIPTION)); then line+=" — alerte : au-delà de $BUDGET_DESCRIPTION, plus court si possible (R18)"; alerts=$((alerts + 1)); fi
+    fi
+    lines+=("$line")
+  done <<<"$COST_ROWS"
+  printf 'coût : %s — permanent ~%d tokens selon plugin details, ~%d en contexte (disable-model-invocation déduit)\n' \
+    "$name" "$COST_TOTAL" "$((COST_TOTAL - hidden))"
+  ((${#lines[@]} == 0)) || printf '%s\n' "${lines[@]}"
+  printf 'budget : %d tokens permanents, %d à l%sappel, %d caractères de description, par composant (docs/MODEL.md, R16 et R18)\n' \
+    "$BUDGET_ALWAYS" "$BUDGET_INVOKE" "'" "$BUDGET_DESCRIPTION"
+  printf 'alertes : %d\n' "$alerts"
+}
+
+# economy <plugin>: the cuts worth trying, each precise; none applied. A cut is kept only if the
+# suite and check-triggers stay green; a cut of a description, only if a real evaluation, run on
+# request, proves it — otherwise the original stays.
+cmd_economy() {
+  local plugin=${1:-} name file skill description short phrases n cut
+  local -a cuts=()
+  [[ -n $plugin ]] || die "usage : pp.sh economy PLUGIN"
+  need jq
+  name=$(jq -r '.name // empty | strings' "$plugin/.claude-plugin/plugin.json" 2>/dev/null)
+  [[ -n $name ]] || die "refusé : $plugin n'est pas un plugin (.claude-plugin/plugin.json sans nom)."
+  for file in "$plugin"/skills/*/SKILL.md; do
+    [[ -f $file ]] && read_frontmatter "$file" 2>/dev/null || continue
+    skill=$(basename "$(dirname "$file")")
+    description=${FM[description]-}
+    phrases=$(grep -oE '«[^»]*»' <<<"$description" | paste -sd' ' -)
+    if ((${#description} > BUDGET_DESCRIPTION)); then
+      # What stays: its first sentence (the use case), its phrases, its frontier.
+      short="${description%%. *}. $phrases $(grep -oiE '(not for|pas pour)[^.]*\.' <<<"$description" | head -n 1)"
+      cuts+=("description de $skill : ${#description} caractères ; la réduire à son usage, ses phrases et sa frontière (~${#short} caractères) — gardée seulement si une évaluation réelle, lancée sur demande, la prouve ; sinon l'original reste")
+    fi
+    while IFS=$'\t' read -r n cut; do
+      [[ -n $cut ]] || continue
+      cuts+=("corps de $skill : section « $cut » ($n lignes) vers skills/$skill/reference/$(tr '[:upper:] ' '[:lower:]-' <<<"$cut" | tr -cd 'a-z0-9à-ÿ-').md, lue quand l'étape le demande")
+    done < <(body_of "$file" | awk -v max="$ECONOMY_SECTION_LINES" '
+      function flush() { if (title != "" && n > max) printf "%d\t%s\n", n, title }
+      /^## / { flush(); title = substr($0, 4); n = 0; next }
+      /^# / { flush(); title = ""; next }
+      { n++ }
+      END { flush() }')
+    if [[ -z $phrases && ${FM[disable-model-invocation]-} != true ]]; then
+      cuts+=("skill $skill : aucune phrase de Soon dans sa description ; si seul un autre skill l'appelle, en faire un fichier de référence de celui-ci — son coût permanent économisé")
+    fi
+  done
+  # The paragraphs found in two skills or more: one shared reference, which each skill says when to read.
+  while IFS=$'\t' read -r skill cut; do
+    cuts+=("paragraphe répété dans $skill : « ${cut:0:60}… » ; l'écrire une fois dans une référence partagée (docs/QUESTIONS.md pour les consignes de questions), que chaque skill dit quand lire")
+  done < <(for file in "$plugin"/skills/*/SKILL.md; do
+      [[ -f $file ]] || continue
+      body_of "$file" | awk -v s="$(basename "$(dirname "$file")")" -v min="$ECONOMY_PARAGRAPH_CHARS" '
+        BEGIN { RS = "" } { gsub(/\n/, " ") } length($0) >= min && $0 !~ /^(#|```)/ { print $0 "\t" s }'
+    done | sort -u | awk -F'\t' '{ seen[$1] = seen[$1] (seen[$1] == "" ? "" : ", ") $2; count[$1]++ }
+      END { for (p in seen) if (count[p] > 1) print seen[p] "\t" p }' | sort)
+  if ((${#cuts[@]})); then
+    printf -- '- %s\n' "${cuts[@]}"
+    printf 'chaque coupe ne se garde que si la suite et check-triggers restent verts ; une coupe de description, que si une évaluation réelle la prouve.\n'
+  fi
+  if ((${#cuts[@]} < 2)); then
+    printf 'économie : %d coupe proposée, aucune appliquée\n' "${#cuts[@]}"
+  else
+    printf 'économie : %d coupes proposées, aucune appliquée\n' "${#cuts[@]}"
+  fi
+}
+
 # changelog_section <file> <version>: the lines of the section ## [version], trailing blank lines dropped.
 changelog_section() {
   awk -v heading="## [$2] — " 'index($0, heading) == 1 { on = 1; print; next } on && /^## \[/ { exit } on { print }' "$1" |
@@ -2957,6 +3218,10 @@ case ${1:-} in
   init-state) shift; cmd_init_state "$@" ;;
   check-name) shift; cmd_check_name "$@" ;;
   check) shift; cmd_check "$@" ;;
+  inventory) shift; cmd_inventory "$@" ;;
+  check-triggers) shift; cmd_check_triggers "$@" ;;
+  cost) shift; cmd_cost "$@" ;;
+  economy) shift; cmd_economy "$@" ;;
   delegate) shift; cmd_delegate "$@" ;;
   approve) shift; cmd_approve "$@" ;;
   fiche-init) shift; cmd_fiche_init "$@" ;;
@@ -2983,5 +3248,5 @@ case ${1:-} in
   marketplace-entry) shift; cmd_marketplace_entry "$@" ;;
   publish) shift; cmd_publish "$@" ;;
   mount) shift; cmd_mount "$@" ;;
-  *) die "usage : pp.sh reaudit | snapshot | diff-snapshots | init-state | check-name | check | delegate | approve | fiche-init | fiche-add | fiche-check | status | create | rebuild | checkpoint | resume | check-skill | check-agent | check-evals | eval-plan | eval-run | eval-verdict | add-hook | add-agent | add-mcp | add-script | out-of-scope | release | release-write | marketplace-entry | publish | mount" ;;
+  *) die "usage : pp.sh reaudit | snapshot | diff-snapshots | init-state | check-name | check | inventory | check-triggers | cost | economy | delegate | approve | fiche-init | fiche-add | fiche-check | status | create | rebuild | checkpoint | resume | check-skill | check-agent | check-evals | eval-plan | eval-run | eval-verdict | add-hook | add-agent | add-mcp | add-script | out-of-scope | release | release-write | marketplace-entry | publish | mount" ;;
 esac
