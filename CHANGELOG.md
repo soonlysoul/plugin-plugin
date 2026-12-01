@@ -28,6 +28,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 - `check`, `release` et `reaudit` : une question dans leur étape Interview ; `release` garde un « Oui » par geste GitHub, `reaudit` par vérification payante, marqués `[outgoing]` ; `reaudit` écrit ses corrections dans une fiche, un seul accord, puis commite en local.
 - `tests/run-all.sh`, celui de plugin-plugin comme celui de chaque plugin créé, lance ses suites côte à côte (`RUN_ALL_JOBS`, les processeurs par défaut), les tests des hooks d'abord, seuls, car ils mesurent une latence ; chaque sortie reste sous son titre, dans l'ordre des fichiers. `test_run_all` exerce `run-all.sh` sur une copie minimale du plugin au lieu de relancer toutes ses suites à chaque cas. La suite de plugin-plugin passe de 895 s à 235 s, sans cas retiré.
 - `check-triggers` dit sans objet un skill à `disable-model-invocation`, qu'aucun mot ne déclenche.
+- `docs/MODEL.md`, R17 : les langues d'un plugin se tranchent à l'interview de `new` et s'écrivent dans sa fiche, ou dans son PRD ; la règle nommait encore `frame`.
 - `consent-capture` : une annonce de geste attend 24 heures une réponse, au lieu de 30 minutes (choix de Soon). À la publication de 0.1.10, le « oui » était arrivé 7 h 18 après l'annonce, retirée entre-temps, et l'étape avait dû être annoncée de nouveau. Le garde ne laisse toujours passer que la commande annoncée, une fois, et toute autre réponse retire l'annonce.
 
 ### Retiré

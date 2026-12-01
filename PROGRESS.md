@@ -1732,3 +1732,12 @@ Reste à Soon :
 - MODEL.md, R17 (ligne « tranché au cadrage (`frame`) ») nomme encore `frame` : un mot à changer, qui renverrait MODEL.md en REVUE — laissé en l'état ;
 - les évaluations, sur demande ;
 - la publication : trois skills retirés, une version majeure (`/plugin-plugin:release`).
+
+### Accords, fusion et publication — 2026-12-01
+
+Sur la demande de Soon, dans l'ordre : les accords, la fusion dans `main`, la publication.
+
+Accords, présentés ensemble puis demandés par `AskUserQuestion`, « Non » en tête :
+
+- `docs/ARCHITECTURE.md` : le changement depuis l'accord du 2026-11-01 résumé (`git diff main -- docs/ARCHITECTURE.md`, 10 lignes ajoutées, 12 retirées : cinq skills, coût ~658 tokens, `artifact-check` ajouté, `checkpoint-reminder` retiré, `gesture-guard` limité aux commandes exécutées, l'accord porté par la fiche). Deux lignes non touchées par la phase 28, signalées sans changement : la phrase des révisions s'arrête à la phase 23, la version vérifiée reste 2.1.296. « Oui » ; `bash scripts/pp.sh approve docs/ARCHITECTURE.md --quote 'Oui'`, exit 0 ; commit `504344f`.
+- `docs/MODEL.md`, R17 : « tranché au cadrage (`frame`) et écrit dans le PRD du plugin » devient « tranché à l'interview de `new` et écrit dans la fiche du plugin (ligne « langue des identifiants »), ou dans son PRD ». `doc-status-guard` l'a repassé en REVUE ; `bash tests/static/test_model.sh`, exit 0, 37 réussis. « Oui » ; `bash scripts/pp.sh approve docs/MODEL.md --quote 'Oui'`, exit 0 ; commit `efc5a2c`.
