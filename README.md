@@ -16,7 +16,6 @@ Version **0.1.10**. Le périmètre et l'ordre de construction sont fixés par [d
 | Hook `consent-capture` | La réponse à une étape annoncée est le seul accord, tapée juste après ou choisie dans `AskUserQuestion` à la question annoncée : un « oui » littéral, ou « Oui » sans note, est consigné au journal des accords, toute autre réponse retire l'annonce ; inerte hors d'un projet géré ou sans annonce |
 | Hook `gesture-guard` | Dans un dépôt de plugin géré ou une copie de la marketplace `soon`, un geste GitHub ne passe qu'une fois, s'il est la commande annoncée et accordée ; les gestes destructifs (suppression de dépôt, push forcé, réécriture d'historique, push sur `main` de la marketplace, fusion) sont refusés même accordés, comme une question `AskUserQuestion` dont Claude a rempli la réponse ; inerte ailleurs, mais présent dans toutes les sessions une fois le plugin installé |
 | Hook `doc-status-guard` | Un document de cadrage approuvé puis modifié repasse en revue ; inerte hors d'un projet portant `.plugin-plugin/`, mais présent dans toutes les sessions une fois le plugin installé |
-| Hook `checkpoint-reminder` | En fin de tour, rappelle une fois un point de reprise plus ancien que le dernier commit ou qu'un fichier modifié ; inerte hors d'un projet géré |
 | `scripts/pp.sh` | L'outil déterministe appelé par les skills, testé sans session |
 | `scripts/facts/` | La base de faits datée et versionnée, ses sondes et les instantanés de formats |
 

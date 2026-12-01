@@ -31,9 +31,16 @@ expect_hook() {
   fi
 }
 expect_hook PostToolUse 'Edit|Write' doc-status-guard.sh continue 10
-expect_hook Stop '' checkpoint-reminder.sh '' 10
 expect_hook UserPromptSubmit '' consent-capture.sh continue 10
 expect_hook PostToolUse 'AskUserQuestion' consent-capture.sh continue 10
 expect_hook PreToolUse 'Bash|Edit|Write|AskUserQuestion' gesture-guard.sh block 10
+# No Stop hook: the fiche on disk is the resume point, and a reminder at the end of each turn was
+# one more interruption (phase 28).
+[[ $(jq '.hooks.Stop // [] | length' "$HOOKS_JSON" 2>/dev/null) == 0 ]] \
+  && pass "aucun hook Stop" || fail "aucun hook Stop" "$(jq -c '.hooks.Stop' "$HOOKS_JSON" 2>/dev/null)"
+[[ ! -e $PLUGIN_ROOT/hooks/scripts/checkpoint-reminder.sh && ! -e $PLUGIN_ROOT/tests/hooks/test_checkpoint_reminder.sh ]] \
+  && pass "checkpoint-reminder retiré, script et test" || fail "checkpoint-reminder retiré, script et test"
+[[ $(grep -c '' <<<"$hooks") == 4 ]] && pass "quatre hooks câblés, aucun autre" \
+  || fail "quatre hooks câblés, aucun autre" "$(tr '\037' ' ' <<<"$hooks")"
 
 finish
