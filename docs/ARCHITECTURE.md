@@ -31,7 +31,7 @@ plugin-plugin/
 │   └── marketplace.json     marketplace locale, "source": "./"
 ├── skills/<skill>/SKILL.md  sept skills ; add/reference/ pour le détail par composant
 ├── hooks/
-│   ├── hooks.json           trois hooks en forme exec
+│   ├── hooks.json           quatre hooks en forme exec
 │   └── scripts/             leurs scripts
 ├── scripts/
 │   ├── pp.sh                l'outil en ligne de commande, point d'entrée unique
@@ -72,6 +72,7 @@ Les quatre sont présents dans **toutes** les sessions une fois le plugin instal
 | Hook | Événement, filtre | Mode | Actif seulement |
 | --- | --- | --- | --- |
 | `doc-status-guard` | PostToolUse, `Edit\|Write` | fail-open, `onFailure: continue` | sur un `docs/<NOM>.md` à côté d'un `.plugin-plugin/`, dont le statut dit APPROUVÉ |
+| `artifact-check` | PostToolUse, `Edit\|Write` | fail-open, `onFailure: continue` ; sort en 2, la raison sur stderr, sur un défaut de forme | sur un artefact d'un dossier qui porte `.claude-plugin/plugin.json` : le JSON des manifestes, de `hooks/hooks.json`, de `.mcp.json` et des cas, l'en-tête d'un skill ou d'un agent. Ce contexte se teste en builtins seuls ; sa médiane hors artefact est mesurée par son test, sous 10 ms |
 | `consent-capture` | UserPromptSubmit ; PostToolUse, `AskUserQuestion` | fail-open, `onFailure: continue` | avec une annonce en attente dans `.plugin-plugin/pending` |
 | `gesture-guard` | PreToolUse, `Bash\|Edit\|Write\|AskUserQuestion` | **fail-closed**, `onFailure: block` | dans un dépôt géré (un `.plugin-plugin/` à sa racine ou au-dessus) ou une copie de la marketplace `soon`, où la session est ouverte ou que la commande atteint (`cd`, `git -C`, chemin de `claude plugin tag`) ; où que soit la session, sur l'écriture du journal des accords, une étape `pp.sh --run` ou une commande `gh` qui nomme `soonlysoul/claude-plugins` ; dans un dépôt géré, sur une question `AskUserQuestion` dont Claude a rempli la réponse (`answers`). Ce contexte se teste d'abord, en builtins seuls : hors de lui, tout passe, même sans jq ou sur une entrée illisible. Seules les commandes que le shell exécuterait sont jugées, la commande découpée comme il la découpe : guillemets, commentaires, heredocs et texte écrit par Edit ou Write sont des données |
 

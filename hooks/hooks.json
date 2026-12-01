@@ -1,5 +1,5 @@
 {
-  "description": "plugin-plugin: a framing document or fiche approved then modified goes back to review; a GitHub gesture runs only as announced, once, after a « oui » typed or chosen in AskUserQuestion, never filled in by Claude.",
+  "description": "plugin-plugin: a framing document or fiche approved then modified goes back to review; an artifact of a plugin written with a defect of form is reported at once; a GitHub gesture runs only as announced, once, after a « oui » typed or chosen in AskUserQuestion, never filled in by Claude.",
   "hooks": {
     "PostToolUse": [
       {
@@ -24,6 +24,20 @@
             "command": "bash",
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/consent-capture.sh"
+            ],
+            "timeout": 10,
+            "onFailure": "continue"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/hooks/scripts/artifact-check.sh"
             ],
             "timeout": 10,
             "onFailure": "continue"

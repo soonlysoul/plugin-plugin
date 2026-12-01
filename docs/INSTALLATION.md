@@ -46,11 +46,12 @@ L'installation copie **tout** le dossier dans `~/.claude/plugins/cache/`, fichie
 
 ## Portée des hooks
 
-Installé pour le compte, plugin-plugin pose ses trois hooks dans **toutes** les sessions de la machine. Chacun reste inerte hors de son contexte :
+Installé pour le compte, plugin-plugin pose ses quatre hooks dans **toutes** les sessions de la machine. Chacun reste inerte hors de son contexte :
 
 | Hook | Agit seulement |
 | --- | --- |
 | `doc-status-guard` | sur un document de cadrage approuvé, dans un dossier qui porte `.plugin-plugin/` |
+| `artifact-check` | sur un artefact d'un plugin écrit par Edit ou Write : manifestes, `hooks.json`, `.mcp.json`, cas d'évaluation, en-tête d'un skill ou d'un agent |
 | `consent-capture` | avec une étape de publication annoncée et en attente de réponse |
 | `gesture-guard` | sur un geste GitHub, dans un dépôt de plugin géré ou une copie de la marketplace `soon` |
 
