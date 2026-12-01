@@ -333,7 +333,7 @@ Sinon le texte d'origine reste.
 Code, identifiants et fichiers du plugin en anglais par défaut, choisis au cadrage, plugin par
 plugin ; messages et documents en français.
 
-- **Contrôle** : aucun ; tranché au cadrage (`frame`) et écrit dans le PRD du plugin.
+- **Contrôle** : aucun ; tranché à l'interview de `new` et écrit dans la fiche du plugin (ligne « langue des identifiants »), ou dans son PRD.
 - **Raison** : convention de Soon.
 
 ### R18 — Le style des composants ajoutés
