@@ -2,6 +2,14 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/) : correctif pour une consigne corrigée, mineure pour un composant ajouté, majeure pour un changement qui casse l'existant.
 
+## [à venir] — en cours
+
+### Corrigé
+
+- Évaluations : `eval-plan` et `eval-run` comptent les cas comme `claude plugin eval`, qui prend chaque `case.yaml` du dossier du plugin, dossiers ignorés par git compris. Un cas du skill hors de `evals/<skill>/` — une copie laissée sous `build/` — ou deux cas du même nom sont refusés, nommés, et rien n'est lancé. Le 2026-11-23, 4,02 USD avaient été dépensés sur 155 copies de chaque cas de `resume`, sans qu'un seul passage touche la suite annoncée.
+- Évaluations, `eval-run` : le passage est arrêté, avec ses sessions, au premier avertissement de `claude plugin eval` — cas du même nom, dossier vide, outil refusé —, au lieu d'être lu à la fin, quand il a déjà coûté.
+- Évaluations : un droit de `--allow-tools` vaut pour tout un passage. Quand les cas ne déclarent pas les mêmes outils gardés, chacun tourne dans son propre passage, avec ses seuls droits ; le plafond vaut pour l'ensemble, chaque passage reçoit ce qui en reste, et un verdict les réunit.
+
 ## [0.1.10] — 2026-11-23
 
 ### Corrigé

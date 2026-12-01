@@ -785,6 +785,8 @@ EVAL_SHELL_TOOLS=" Bash PowerShell "
 # unstaged workspace, a tool withheld (fact eval-scaffold-opt-in).
 EVAL_UNSTAGED_WARNING="scaffold_script is not run without --scaffold"
 EVAL_UNGRANTED_WARNING="not granted (missing --allow-tools grant"
+# Several cases of one name run each; the CLI warns « N cases share the name "…" ».
+EVAL_TWINS_WARNING="cases share the name"
 # The error of a run that never reached the skill: no sandbox, or a scaffold_script that failed
 # (« scaffold failed (exit N): … », 2.1.330).
 EVAL_BLOCKING_ERROR='sandbox|bubblewrap|bwrap|socat|^scaffold failed'
@@ -842,25 +844,30 @@ cmd_check_evals() {
 # usd <amount>: an amount with two decimals and a decimal comma, as the announcement prints it.
 usd() { LC_ALL=C awk -v n="$1" 'BEGIN { s = sprintf("%.2f", n); sub(/\./, ",", s); print s }'; }
 
-# eval_plan <plugin> <skill> <cap> <keep: --keep-temp or ""> <arms: 1 or 2>: checks, then sets
-# EVAL_COMMAND (an array) and prints the announcement. Exits 1 on a non-conforming suite, 2 when
-# a case is blocked.
+# eval_plan <plugin> <skill> <cap> <keep: --keep-temp or ""> <arms: 1 or 2>: checks, then sets the
+# passes (EVAL_PASS_CASE, EVAL_PASS_GRANTS, EVAL_PASS_SCAFFOLD, EVAL_PASS_OUTPUT) and prints the
+# announcement. Exits 1 on a non-conforming suite or a stray copy of a case, 2 when a case is
+# blocked.
 eval_plan() {
   local plugin=$1 skill=$2 cap=$3 keep=${4:-} arms=${5:-2} errors files runs count sessions low high
-  local file name entry tool script rel case_shells
-  local -a shell_cases=() shells=() case_list=() declared=() grants=() staged=() runs_list=()
+  local file name entry tool script rel case_shells i
+  local -a shell_cases=() shells=() case_list=() staged=() runs_list=() names=() case_grants=() case_staged=()
   need jq
   [[ $cap =~ ^[0-9]+([.,][0-9]+)?$ ]] && LC_ALL=C awk -v c="${cap/,/.}" 'BEGIN { exit !(c > 0) }' \
     || die "refusé : plafond « $cap » invalide ; un montant positif en USD est attendu."
   cap=${cap/,/.}
   errors=$(suite_errors "$plugin" "$skill")
   [[ -z $errors ]] || die "$errors"
+  errors=$(stray_cases "$plugin" "$skill")
+  [[ -z $errors ]] || die "$errors"
   files=$(eval_cases "$plugin" "$skill")
   count=$(grep -c . <<<"$files")
   while IFS= read -r file; do
     runs_list+=("$(jq -r '.runs' "$file")")
     name=$(jq -r '.name' "$file")
+    names+=("$name")
     case_shells=" "
+    local -a declared=() grants=()
     while IFS= read -r entry; do
       tool=${entry%%(*}
       [[ -n $tool && $EVAL_FREE_TOOLS != *" $tool "* ]] || continue
@@ -872,21 +879,23 @@ eval_plan() {
       read -ra case_list <<<"$case_shells"
       for tool in "${case_list[@]}"; do [[ " ${shells[*]-} " == *" $tool "* ]] || shells+=("$tool"); done
     fi
+    # The grant of a case is each gated tool it declares, and no other: Tool(pattern) stays narrow,
+    # unless the case wants the whole tool. Loops, not a pipe into grep -q, which leaves at the
+    # first match: past a pipe's worth of grants, printf died of SIGPIPE and pipefail read « none ».
+    local -A whole=()
+    for entry in ${declared[@]+"${declared[@]}"}; do [[ $entry == *'('* ]] || whole[$entry]=1; done
+    for entry in ${declared[@]+"${declared[@]}"}; do
+      tool=${entry%%(*}
+      if [[ $entry == "$tool" || -z ${whole[$tool]-} ]]; then grants+=("$entry"); fi
+    done
+    unset whole
+    ((${#grants[@]} == 0)) || mapfile -t grants < <(printf '%s\n' "${grants[@]}" | LC_ALL=C sort -u)
+    case_grants+=("$(join $'\x1f' ${grants[@]+"${grants[@]}"})")
     # The CLI runs a scaffold_script from its case's folder.
     script=$(jq -r '.context.scaffold_script // empty | strings' "$file")
     rel=${file#"$plugin"/}
-    [[ -z $script ]] || staged+=("$name (${rel%/*}/$script)")
+    if [[ -n $script ]]; then staged+=("$name (${rel%/*}/$script)"); case_staged+=(1); else case_staged+=(0); fi
   done <<<"$files"
-  # The operator grant is each gated tool the cases declare, and no other: Tool(pattern) stays
-  # narrow, unless a case wants the whole tool. Loops, not a pipe into grep -q, which leaves at the
-  # first match: past a pipe's worth of grants, printf died of SIGPIPE and pipefail read « none ».
-  local -A whole=()
-  for entry in ${declared[@]+"${declared[@]}"}; do [[ $entry == *'('* ]] || whole[$entry]=1; done
-  for entry in ${declared[@]+"${declared[@]}"}; do
-    tool=${entry%%(*}
-    if [[ $entry == "$tool" || -z ${whole[$tool]-} ]]; then grants+=("$entry"); fi
-  done
-  ((${#grants[@]} == 0)) || mapfile -t grants < <(printf '%s\n' "${grants[@]}" | LC_ALL=C sort -u)
   if ((${#shell_cases[@]})); then
     local missing
     for missing in bwrap socat; do
@@ -920,21 +929,68 @@ eval_plan() {
   elif ((${#staged[@]} > 1)); then
     printf 'scaffold : --scaffold ; les scaffold_script de %d cas tournent sous le compte de Soon : %s\n' "${#staged[@]}" "$(join ', ' "${staged[@]}")"
   fi
+  EVAL_KEEP=$keep EVAL_ARMS=$arms EVAL_CAP=$cap EVAL_PLUGIN=$plugin
   EVAL_OUTPUT="$plugin/evals/results/$skill-$(date +%Y%m%dT%H%M%S)"
-  EVAL_COMMAND=(claude plugin eval "$plugin" --case "$skill-*" --no-publish --max-cost-usd "$cap")
-  ((arms == 1)) && EVAL_COMMAND+=(--ablation none)
-  ((${#staged[@]})) && EVAL_COMMAND+=(--scaffold)
-  ((${#grants[@]})) && EVAL_COMMAND+=(--allow-tools "${grants[@]}")
-  [[ $keep == --keep-temp ]] && EVAL_COMMAND+=(--keep-temp)
-  EVAL_COMMAND+=(--output-dir "$EVAL_OUTPUT")
+  EVAL_PASS_CASE=() EVAL_PASS_GRANTS=() EVAL_PASS_SCAFFOLD=() EVAL_PASS_OUTPUT=()
+  # A grant of --allow-tools reaches every case of its pass (fact eval-allow-tools-suite-wide):
+  # when the cases' grants differ, each case runs in a pass of its own, with its grant alone.
+  if [[ $(printf '%s\n' "${case_grants[@]}" | sort -u | grep -c '') == 1 ]]; then
+    EVAL_PASS_CASE=("$skill-*") EVAL_PASS_GRANTS=("${case_grants[0]}") EVAL_PASS_OUTPUT=("$EVAL_OUTPUT")
+    if ((${#staged[@]})); then EVAL_PASS_SCAFFOLD=(1); else EVAL_PASS_SCAFFOLD=(0); fi
+  else
+    for i in "${!names[@]}"; do
+      EVAL_PASS_CASE+=("${names[$i]}") EVAL_PASS_GRANTS+=("${case_grants[$i]}")
+      EVAL_PASS_SCAFFOLD+=("${case_staged[$i]}") EVAL_PASS_OUTPUT+=("$EVAL_OUTPUT/${names[$i]}")
+    done
+    printf "passages : %d, un par cas — un droit de --allow-tools vaut pour tout un passage ; le plafond vaut pour l'ensemble, chaque passage reçoit ce qui en reste\n" "${#EVAL_PASS_CASE[@]}"
+  fi
   local shown
-  shown=$(printf '%q ' "${EVAL_COMMAND[@]}")
-  printf 'commande : %s\n' "${shown% }" | sed "s/ --case $skill-\\\\\\* / --case '$skill-*' /"
+  for i in "${!EVAL_PASS_CASE[@]}"; do
+    eval_command "$i" "$cap"
+    shown=$(printf '%q ' "${EVAL_COMMAND[@]}")
+    printf 'commande : %s\n' "${shown% }" | sed "s/ --case $skill-\\\\\\* / --case '$skill-*' /"
+  done
   if ((${#staged[@]})); then
     printf 'accord : seul un « oui » lance ce passage, scaffold_script compris.\n'
   else
     printf 'accord : seul un « oui » lance ce passage.\n'
   fi
+}
+
+# eval_command <pass> <cap>: EVAL_COMMAND, the claude plugin eval command of that pass.
+eval_command() {
+  local i=$1 cap=$2
+  local -a grants=()
+  [[ -z ${EVAL_PASS_GRANTS[$i]} ]] || IFS=$'\x1f' read -r -a grants <<<"${EVAL_PASS_GRANTS[$i]}"
+  EVAL_COMMAND=(claude plugin eval "$EVAL_PLUGIN" --case "${EVAL_PASS_CASE[$i]}" --no-publish --max-cost-usd "$cap")
+  ((EVAL_ARMS == 1)) && EVAL_COMMAND+=(--ablation none)
+  ((EVAL_PASS_SCAFFOLD[i])) && EVAL_COMMAND+=(--scaffold)
+  ((${#grants[@]})) && EVAL_COMMAND+=(--allow-tools "${grants[@]}")
+  [[ $EVAL_KEEP == --keep-temp ]] && EVAL_COMMAND+=(--keep-temp)
+  EVAL_COMMAND+=(--output-dir "${EVAL_PASS_OUTPUT[$i]}")
+}
+
+# stray_cases <plugin> <skill>: one refusal per case the CLI would run beside the suite — a case
+# named <skill>-… outside evals/<skill>/, a copy left under build/ included — and per name two
+# cases share; empty when there is none. claude plugin eval takes every case.yaml under the plugin
+# folder (fact eval-cases-discovered-under-plugin).
+stray_cases() {
+  local plugin=$1 skill=$2 file name rel
+  local -A seen=()
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    name=$(jq -r '.name // empty | strings' "$file" 2>/dev/null) \
+      || name=$(sed -nE "s/^name:[[:space:]]*['\"]?([^'\"]*)['\"]?[[:space:]]*$/\\1/p" "$file" | head -n 1)
+    [[ $name == "$skill"-* ]] || continue
+    rel=${file#"$plugin"/}
+    if [[ $rel != "evals/$skill/"*/case.yaml || $rel == "evals/$skill/"*/*/case.yaml ]]; then
+      echo "refusé : $rel, le cas $name hors de evals/$skill/ : claude plugin eval le lancerait avec la suite. Le sortir du dossier du plugin ; rien n'est annoncé."
+    elif [[ -n ${seen[$name]-} ]]; then
+      echo "refusé : $rel et ${seen[$name]} portent le même nom, $name : claude plugin eval lancerait les deux. Renommer l'un ; rien n'est annoncé."
+    fi
+    seen[$name]=${seen[$name]:-$rel}
+  done < <(find "$plugin" -name .git -prune -o -name case.yaml -type f -print0 2>/dev/null |
+    xargs -0 -r grep -lE "(\"name\"[[:space:]]*:[[:space:]]*\"|^name:[[:space:]]*['\"]?)$skill-" 2>/dev/null | LC_ALL=C sort)
 }
 
 # eval_options <args...>: --max-cost, --keep-temp and --one-arm into CAP, KEEP and ARMS;
@@ -960,47 +1016,95 @@ cmd_eval_plan() {
   eval_plan "$plugin" "$skill" "$CAP" "$KEEP" "$ARMS"
 }
 
+# eval_watch: runs EVAL_COMMAND, echoes its output, and stops it — its whole process group — at the
+# first warning that the pass measures something else: a case run unstaged, a tool withheld, cases
+# sharing a name. Sets WATCH_RC, WATCH_LOG (the output) and WATCH_WARNINGS (each one cited).
+eval_watch() {
+  local dir fifo pid line
+  dir=$(mktemp -d) || die "échec : mktemp"
+  fifo="$dir/out" WATCH_LOG="$dir/log" WATCH_WARNINGS=""
+  mkfifo "$fifo" || die "échec : mkfifo"
+  : >"$WATCH_LOG"
+  # setsid makes the pass the leader of its own group: its sessions die with it.
+  if command -v setsid >/dev/null 2>&1; then setsid "${EVAL_COMMAND[@]}" >"$fifo" 2>&1 &
+  else "${EVAL_COMMAND[@]}" >"$fifo" 2>&1 &
+  fi
+  pid=$!
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+    printf '%s\n' "$line" >>"$WATCH_LOG"
+    if [[ $line == *"$EVAL_UNSTAGED_WARNING"* || $line == *"$EVAL_UNGRANTED_WARNING"* || $line == *"$EVAL_TWINS_WARNING"* ]]; then
+      WATCH_WARNINGS=$(sed $'s/\x1b\\[[0-9;]*m//g; s/^[[:space:]]*/  /' <<<"$line")
+      kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
+      break
+    fi
+  done <"$fifo"
+  wait "$pid" 2>/dev/null
+  WATCH_RC=$?
+  rm -f "$fifo"
+}
+
 cmd_eval_run() {
-  local plugin=${1:-} skill=${2:-} normalized rc
+  local plugin=${1:-} skill=${2:-} normalized i spent=0 left pass_cap
   [[ -n $plugin && -n $skill ]] || die "usage : pp.sh eval-run PLUGIN SKILL --quote MESSAGE [--max-cost USD] [--keep-temp]"
   shift 2
   eval_options "$@"
   normalized=$(tr '[:upper:]' '[:lower:]' <<<"$QUOTE" | sed -E 's/^ +//; s/[ .!]+$//')
   [[ $QUOTED == 1 && $normalized == oui ]] || die "refusé : « $QUOTE » n'est pas un « oui » ; rien n'est lancé."
   eval_plan "$plugin" "$skill" "$CAP" "$KEEP" "$ARMS" || exit $?
-  local log
-  log=$(mktemp)
-  "${EVAL_COMMAND[@]}" 2>&1 | tee "$log"
-  rc=${PIPESTATUS[0]}
-  printf 'claude plugin eval : exit %d\n' "$rc"
-  # Outside a terminal, a directory never trusted is refused before anything loads. Trusting it
-  # is Soon's gesture, free with a case filter that matches nothing; --trust-plugin is never used.
-  if grep -q 'is not a trusted plugin directory' "$log"; then
-    rm -f "$log"
-    die "bloqué : $plugin n'est pas un dossier de confiance pour claude plugin eval. À lancer une fois dans un terminal, sans coût : cd $(printf '%q' "$plugin") && claude plugin eval . --case 'aucun-*' --no-publish --max-cost-usd 0.01 --ablation none --runs 1 — puis répondre y." 2
-  fi
-  # A case run in an empty folder, or without a tool it declares, measures something other than
-  # the skill: whatever its score, the pass is not counted. Each warning is cited, colours removed.
-  local warnings
-  warnings=$(grep -F -e "$EVAL_UNSTAGED_WARNING" -e "$EVAL_UNGRANTED_WARNING" "$log" | sed $'s/\x1b\\[[0-9;]*m//g; s/^[[:space:]]*/  /')
-  rm -f "$log"
-  if [[ -n $warnings ]]; then
-    die "bloqué : claude plugin eval a averti, le passage n'est pas compté — un dossier vide ou un outil refusé ne mesure ni un rouge ni un vert :
-$warnings$([[ -d $EVAL_OUTPUT ]] && printf '\nrésultats laissés dans %s, à ne pas comparer' "$EVAL_OUTPUT")" 2
-  fi
-  [[ -f $EVAL_OUTPUT/aggregate-result.json ]] || die "échec : aucun résultat écrit dans $EVAL_OUTPUT."
-  cmd_eval_verdict "$plugin" "$skill" "$EVAL_OUTPUT/aggregate-result.json"
+  VERDICT_FAILING=0 VERDICT_BLOCKED=0 VERDICT_COST=0
+  for i in "${!EVAL_PASS_CASE[@]}"; do
+    left=$(LC_ALL=C awk -v c="$EVAL_CAP" -v s="$spent" 'BEGIN { printf "%.4f", c - s }')
+    if LC_ALL=C awk -v l="$left" 'BEGIN { exit !(l < 0.01) }'; then
+      printf 'plafond atteint : %s USD dépensés ; %d passage(s) non lancé(s) : %s\n' "$(usd "$spent")" \
+        $((${#EVAL_PASS_CASE[@]} - i)) "$(join ', ' "${EVAL_PASS_CASE[@]:i}")"
+      VERDICT_BLOCKED=1
+      break
+    fi
+    pass_cap=$(LC_ALL=C awk -v c="$EVAL_CAP" -v l="$left" 'BEGIN { printf "%g", (l < c ? l : c) }')
+    eval_command "$i" "$pass_cap"
+    eval_watch
+    printf 'claude plugin eval : exit %d\n' "$WATCH_RC"
+    # Outside a terminal, a directory never trusted is refused before anything loads. Trusting it
+    # is Soon's gesture, free with a case filter that matches nothing; --trust-plugin is never used.
+    if grep -q 'is not a trusted plugin directory' "$WATCH_LOG"; then
+      rm -f "$WATCH_LOG"
+      die "bloqué : $plugin n'est pas un dossier de confiance pour claude plugin eval. À lancer une fois dans un terminal, sans coût : cd $(printf '%q' "$plugin") && claude plugin eval . --case 'aucun-*' --no-publish --max-cost-usd 0.01 --ablation none --runs 1 — puis répondre y." 2
+    fi
+    rm -f "$WATCH_LOG"
+    # A case run in an empty folder, without a tool it declares, or beside a copy of itself measures
+    # something other than the skill: whatever its score, the pass is not counted, and it was stopped
+    # at the warning. The warning is cited, colours removed.
+    if [[ -n $WATCH_WARNINGS ]]; then
+      die "bloqué : claude plugin eval a averti, le passage n'est pas compté et a été arrêté à l'avertissement — un dossier vide, un outil refusé ou des cas du même nom ne mesurent ni un rouge ni un vert :
+$WATCH_WARNINGS$([[ -d ${EVAL_PASS_OUTPUT[$i]} ]] && printf '\nrésultats laissés dans %s, à ne pas comparer' "${EVAL_PASS_OUTPUT[$i]}")" 2
+    fi
+    [[ -f ${EVAL_PASS_OUTPUT[$i]}/aggregate-result.json ]] || die "échec : aucun résultat écrit dans ${EVAL_PASS_OUTPUT[$i]}."
+    verdict_cases "$plugin" "$skill" "${EVAL_PASS_OUTPUT[$i]}/aggregate-result.json"
+    spent=$(LC_ALL=C awk -v s="$spent" -v c="$(jq -r '.costUsd // 0' "${EVAL_PASS_OUTPUT[$i]}/aggregate-result.json")" 'BEGIN { print s + c }')
+  done
+  verdict_end
 }
 
 # The verdict of a pass: a positive case must score 1.00 with a positive gap over the baseline,
 # and is refused when the baseline already passes it; a negative case must score 1.00.
 cmd_eval_verdict() {
-  local plugin=${1:-} skill=${2:-} result=${3:-} name score delta error kind case_file failing=0 blocked=0
+  local plugin=${1:-} skill=${2:-} result=${3:-}
   [[ -n $plugin && -n $skill && -f $result ]] || die "usage : pp.sh eval-verdict PLUGIN SKILL aggregate-result.json"
+  jq -e '.cases | type == "array"' "$result" >/dev/null 2>&1 || die "résultat illisible : $result"
+  VERDICT_FAILING=0 VERDICT_BLOCKED=0 VERDICT_COST=0
+  verdict_cases "$plugin" "$skill" "$result"
+  verdict_end
+}
+
+# verdict_cases <plugin> <skill> <aggregate-result.json>: one line per case; VERDICT_FAILING,
+# VERDICT_BLOCKED and VERDICT_COST accumulate over the passes of a run.
+verdict_cases() {
+  local plugin=$1 skill=$2 result=$3 name score delta error kind case_file
   jq -e '.cases | type == "array"' "$result" >/dev/null 2>&1 || die "résultat illisible : $result"
   if jq -e '.partial == true' "$result" >/dev/null; then
     printf 'partiel : %s ; résultats incomplets, à ne pas comparer\n' "$(jq -r '.partialReason // "raison inconnue"' "$result")"
-    blocked=1
+    VERDICT_BLOCKED=1
   fi
   while IFS=$'\t' read -r name score delta error; do
     kind=aucun
@@ -1011,7 +1115,7 @@ cmd_eval_verdict() {
     # No sandbox, or a scaffold_script that failed: the case did not run on what it declares.
     if [[ $error =~ $EVAL_BLOCKING_ERROR ]]; then
       printf 'bloqué : %s : %s\n' "$name" "$error"
-      blocked=1
+      VERDICT_BLOCKED=1
       continue
     fi
     local shown_delta="—" without=""
@@ -1022,21 +1126,26 @@ cmd_eval_verdict() {
     score=$(LC_ALL=C awk -v s="$score" 'BEGIN { printf "%.2f", s }')
     if [[ $kind == positif && -n $without ]] && LC_ALL=C awk -v w="$without" 'BEGIN { exit !(w >= 1) }'; then
       printf 'refusé : le témoin réussit %s (WITH %s, W/OUT %s) : le cas ne prouve rien, à réécrire\n' "$name" "$score" "$without"
-      failing=1
+      VERDICT_FAILING=1
     elif LC_ALL=C awk -v s="$score" 'BEGIN { exit !(s < 1) }'; then
       printf 'rouge : %s : WITH %s, Δ %s\n' "$name" "$score" "$shown_delta"
-      failing=1
+      VERDICT_FAILING=1
     elif [[ $kind == positif ]] && { [[ -z $without ]] || LC_ALL=C awk -v d="$delta" 'BEGIN { exit !(d <= 0) }'; }; then
       printf 'non prouvé : %s : WITH %s, Δ %s : aucun écart positif avec le témoin\n' "$name" "$score" "$shown_delta"
-      failing=1
+      VERDICT_FAILING=1
     else
       printf 'ok : %s (%s) : WITH %s, Δ %s\n' "$name" "$kind" "$score" "$shown_delta"
     fi
   done < <(jq -r '.cases[] | [.name, (.aggregates.score // 0), (.aggregates.delta // "null"),
                   ([(.arms.with // [])[], (.arms.without // [])[] | .error // empty] | first // "")] | @tsv' "$result")
-  printf 'coût : %s USD\n' "$(usd "$(jq -r '.costUsd // 0' "$result")")"
-  if ((blocked)); then printf 'verdict : bloqué\n'; exit 2; fi
-  if ((failing)); then printf 'verdict : rouge\n'; exit 1; fi
+  VERDICT_COST=$(LC_ALL=C awk -v s="$VERDICT_COST" -v c="$(jq -r '.costUsd // 0' "$result")" 'BEGIN { print s + c }')
+}
+
+# verdict_end: the cost of the run and its verdict; exit 0 green, 1 red, 2 blocked.
+verdict_end() {
+  printf 'coût : %s USD\n' "$(usd "$VERDICT_COST")"
+  if ((VERDICT_BLOCKED)); then printf 'verdict : bloqué\n'; exit 2; fi
+  if ((VERDICT_FAILING)); then printf 'verdict : rouge\n'; exit 1; fi
   printf 'verdict : vert\n'
 }
 

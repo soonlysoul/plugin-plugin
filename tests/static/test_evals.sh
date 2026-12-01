@@ -4,7 +4,11 @@
 # positive case the baseline passes is refused; a case that needs Bash without bwrap is blocked.
 # The command grants each gated tool the cases declare and no other, and passes --scaffold only
 # when a case has a scaffold_script, named in the announcement; a pass the CLI warns about —
-# a case run unstaged, a tool not granted — or whose scaffold failed is blocked, never counted.
+# a case run unstaged, a tool not granted, cases sharing a name — or whose scaffold failed is
+# blocked, never counted, and stopped at the first warning. The cases are counted as the CLI
+# counts them, under the whole plugin folder: a copy of a case outside evals/<skill>/ is refused
+# before anything runs. A gated tool reaches only the cases that declare it: one pass per case
+# when their grants differ.
 # shellcheck source=../lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 SUITE=test_evals
@@ -26,10 +30,25 @@ case " $* " in
       echo "Error: $4 is not a trusted plugin directory, and this run cannot stop to ask you about it (no interactive terminal, or --json / CI)." >&2
       exit 1
     fi
+    [[ -z ${STUB_PIDS:-} ]] || printf '%s\n' "$$" >>"$STUB_PIDS"
     [[ -z ${STUB_NOTICE:-} ]] || printf '%s\n' "$STUB_NOTICE" >&2
-    out=""
-    while [[ $# -gt 0 ]]; do [[ $1 == --output-dir ]] && out=$2; shift; done
-    mkdir -p "$out" && cp "${STUB_RESULT:?}" "$out/aggregate-result.json" ;;
+    # A pass that goes on after its warning, through a child, as the CLI runs its sessions: what
+    # follows must never be reached, and the child must die with it.
+    if [[ -n ${STUB_SLOW:-} ]]; then
+      sleep "$STUB_SLOW" &
+      [[ -z ${STUB_PIDS:-} ]] || printf '%s\n' "$!" >>"$STUB_PIDS"
+      wait
+      echo "suite du passage après l'avertissement"
+    fi
+    out="" case=""
+    while [[ $# -gt 0 ]]; do
+      [[ $1 == --output-dir ]] && out=$2
+      [[ $1 == --case ]] && case=$2
+      shift
+    done
+    # A pass limited to one case reports that case alone, as the CLI does.
+    mkdir -p "$out" && jq --arg c "$case" 'if ($c | test("\\*")) then . else .cases |= map(select(.name == $c)) end' \
+      "${STUB_RESULT:?}" >"$out/aggregate-result.json" ;;
   *) echo "claude stub: unexpected arguments: $*" >&2; exit 3 ;;
 esac
 EOF
@@ -151,6 +170,40 @@ run_pp eval-plan "$good" demo --one-arm -- PATH="$STUBPATH"
 expect_output "un seul bras : sessions divisées par deux" '^sessions : 6 \(2 cas × 3 exécutions × 1 bras\)$'
 expect_output "un seul bras : --ablation none dans la commande" ' --ablation none '
 
+echo "# eval-plan : les cas comptés comme le CLI les compte"
+# claude plugin eval takes every case.yaml under the plugin folder, git-ignored folders included,
+# and runs each copy (fact eval-cases-discovered-under-plugin).
+copied=$(suite copied "$POSITIVE" "$NEGATIVE")
+mkdir -p "$copied/build/mutants/p1/evals/demo/demo-positive"
+cp "$copied/evals/demo/demo-positive/case.yaml" "$copied/build/mutants/p1/evals/demo/demo-positive/"
+: >"$log"
+run_pp eval-plan "$copied" demo -- PATH="$STUBPATH" STUB_LOG="$log"
+expect_pp "une copie d'un cas sous build/ : refusé" 1
+expect_output "la copie nommée, avec son nom de cas" '^refusé : .*build/mutants/p1/evals/demo/demo-positive/case\.yaml.*demo-positive'
+refuse_output "copie : rien n'est annoncé" '^(sessions|commande) :'
+run_pp eval-run "$copied" demo --quote "oui" -- PATH="$STUBPATH" STUB_LOG="$log" STUB_RESULT="$work/green.json"
+expect_pp "eval-run sur ce dossier : refusé" 1
+grep -qF 'plugin eval' "$log" 2>/dev/null && fail "eval-run sur ce dossier : rien n'est lancé" "$(cat "$log")" \
+  || pass "eval-run sur ce dossier : rien n'est lancé"
+stray=$(suite stray "$POSITIVE" "$NEGATIVE")
+mkdir -p "$stray/evals/autre/demo-errant"
+with "$NEGATIVE" '.name = "demo-errant"' >"$stray/evals/autre/demo-errant/case.yaml"
+run_pp eval-plan "$stray" demo -- PATH="$STUBPATH"
+expect_pp "un cas d'une autre suite, nommé demo-… : refusé" 1
+expect_output "le cas errant nommé" 'evals/autre/demo-errant/case\.yaml'
+twins=$(suite twins "$POSITIVE" "$NEGATIVE")
+mkdir -p "$twins/evals/demo/demo-jumeau"
+cp "$twins/evals/demo/demo-positive/case.yaml" "$twins/evals/demo/demo-jumeau/"
+run_pp eval-plan "$twins" demo -- PATH="$STUBPATH"
+expect_pp "deux cas du même nom dans la suite : refusé" 1
+expect_output "le nom partagé dit" 'demo-positive'
+elsewhere=$(suite elsewhere "$POSITIVE" "$NEGATIVE")
+mkdir -p "$elsewhere/build/temoin/evals/x/x-one"
+with "$POSITIVE" '.name = "x-one"' >"$elsewhere/build/temoin/evals/x/x-one/case.yaml"
+run_pp eval-plan "$elsewhere" demo -- PATH="$STUBPATH"
+expect_pp "un cas d'un autre nom sous build/ : sans effet, exit 0" 0
+expect_output "un cas d'un autre nom : les sessions de la suite seule" '^sessions : 12 '
+
 echo "# eval-plan : Bash sans bwrap"
 bash_case=$(with "$POSITIVE" '.name = "demo-shell" | .execution.allowed_tools += ["Bash"]')
 shell=$(suite shell "$bash_case" "$NEGATIVE")
@@ -159,7 +212,11 @@ expect_pp "Bash sans bwrap ni socat : exit 2" 2
 expect_output "Bash sans bwrap : bloqué, cas nommé" '^bloqué : bwrap absent \(demo-shell exige Bash\)'
 run_pp eval-plan "$shell" demo -- PATH="$work/stub:$work/sandbox:$NOSANDBOX"
 expect_pp "Bash avec bwrap et socat : exit 0" 0
-expect_output "Bash accordé par la commande, et lui seul" '--allow-tools Bash '
+expect_output "Bash accordé à son cas, et lui seul" "^commande : .* --case demo-shell .* --allow-tools Bash "
+expect_output "le cas sans Bash a son passage, sans droit" "^commande : .* --case demo-negative --no-publish --max-cost-usd 3 --output-dir "
+refuse_output "aucun passage ne porte Bash et le cas sans Bash" "--case demo-negative .*--allow-tools"
+expect_output "deux passages annoncés, un par cas" "^passages : 2, un par cas"
+
 narrow_case=$(with "$POSITIVE" '.name = "demo-narrow" | .execution.allowed_tools += ["Bash(bash:*)"]')
 narrow=$(suite narrow "$narrow_case" "$NEGATIVE")
 run_pp eval-plan "$narrow" demo -- PATH="$work/stub:$work/sandbox:$NOSANDBOX"
@@ -183,7 +240,7 @@ echo "# eval-plan : chaque outil gardé que les cas déclarent, et aucun autre"
 # as it prints them (printf %q), exactly.
 expect_grants() {
   local shown
-  shown=$(sed -n 's/^commande : .* --allow-tools \(.*\) --output-dir .*/\1/p' <<<"$PP_OUTPUT")
+  shown=$(sed -n 's/^commande : .* --allow-tools \(.*\) --output-dir .*/\1/p' <<<"$PP_OUTPUT" | paste -sd'|' -)
   if [[ $shown == "$2" ]]; then pass "$1"; else fail "$1" "accordé : « $shown », attendu : « $2 »"; fi
 }
 # Gated: every tool but those claude plugin eval always gives a case (fact eval-gated-tools).
@@ -192,12 +249,19 @@ notebook=$(with "$NEGATIVE" '.name = "demo-notebook" | .execution.allowed_tools 
 gated=$(suite gated "$writer" "$notebook")
 run_pp eval-plan "$gated" demo -- PATH="$STUBPATH"
 expect_pp "Write et Edit sans Bash : exit 0, sans bwrap ni socat" 0
-expect_grants "chaque outil gardé déclaré, une fois ; aucun outil toujours permis" \
-  'Edit NotebookEdit WebFetch\(domain:example.org\) Write mcp__srv__lookup'
+expect_grants "chaque outil gardé à son seul cas, une fois ; aucun outil toujours permis" \
+  'NotebookEdit WebFetch\(domain:example.org\) Write mcp__srv__lookup|Edit Write'
 wide=$(with "$POSITIVE" '.name = "demo-wide" | .execution.allowed_tools += ["Write(docs/**)", "Edit(docs/**)"]')
 wider=$(with "$NEGATIVE" '.name = "demo-wider" | .execution.allowed_tools += ["Write"]')
 run_pp eval-plan "$(suite wide "$wide" "$wider")" demo -- PATH="$STUBPATH"
-expect_grants "un cas veut Write entier : Write seul ; Edit garde son motif" 'Edit\(docs/\*\*\) Write'
+expect_grants "chaque cas garde ses motifs ; un autre cas qui veut Write entier ne les élargit pas" 'Edit\(docs/\*\*\) Write\(docs/\*\*\)|Write'
+whole=$(with "$POSITIVE" '.name = "demo-whole" | .execution.allowed_tools += ["Write(docs/**)", "Write"]')
+run_pp eval-plan "$(suite whole "$whole" "$NEGATIVE")" demo -- PATH="$STUBPATH"
+expect_grants "un cas veut Write entier et un motif : Write seul" 'Write'
+same=$(with "$NEGATIVE" '.execution.allowed_tools += ["Write"]')
+run_pp eval-plan "$(suite same "$(with "$POSITIVE" '.execution.allowed_tools += ["Write"]')" "$same")" demo -- PATH="$STUBPATH"
+expect_output "mêmes outils gardés partout : un seul passage, toute la suite" "^commande : .* --case 'demo-\\*' .* --allow-tools Write --output-dir "
+refuse_output "mêmes outils gardés : aucune ligne de passages" '^passages :'
 
 echo "# eval-plan : scaffold_script"
 staged=$(with "$POSITIVE" '.name = "demo-staged" | .context = {scaffold_script: "setup.sh"}')
@@ -268,6 +332,49 @@ run_pp eval-run "$good" demo --quote "oui" -- PATH="$STUBPATH" STUB_RESULT="$wor
   STUB_NOTICE="  demo-positive: removed from Claude's tools by the case's disallowed_tools: Agent"
 expect_pp "un autre avis du CLI : le verdict suit, exit 0" 0
 expect_output "un autre avis du CLI : verdict vert" '^verdict : vert'
+
+echo "# eval-run : arrêté au premier avertissement"
+TWINS='⚠ 155 cases share the name "demo-positive"'
+for warning in "$TWINS" "$UNSTAGED"; do
+  label="« ${warning:0:30}… », passage long"
+  pids="$work/pids-$RANDOM"
+  start=$SECONDS
+  run_pp eval-run "$good" demo --quote "oui" -- PATH="$STUBPATH" STUB_RESULT="$work/green.json" STUB_NOTICE="$warning" STUB_SLOW=8 STUB_PIDS="$pids"
+  elapsed=$((SECONDS - start))
+  expect_pp "$label : exit 2" 2
+  expect_output "$label : bloqué, l'avertissement cité" "^bloqué : claude plugin eval a averti"
+  ((elapsed < 6)) && pass "$label : arrêté sans attendre la fin ($elapsed s)" || fail "$label : arrêté sans attendre la fin" "$elapsed s"
+  refuse_output "$label : rien de ce qui suit l'avertissement" "suite du passage après"
+  alive=0
+  while IFS= read -r pid; do kill -0 "$pid" 2>/dev/null && alive=1; done <"$pids"
+  ((alive == 0)) && pass "$label : le passage est tué, ses sessions avec lui" || fail "$label : le passage est tué, ses sessions avec lui" "processus encore en vie"
+done
+
+echo "# eval-run : un passage par cas quand leurs outils gardés diffèrent"
+cat >"$work/shell-green.json" <<'EOF'
+{"schemaVersion": 1, "partial": false, "costUsd": 1.2, "claudeVersion": "2.1.333",
+ "cases": [{"name": "demo-shell", "aggregates": {"score": 1.0, "delta": 0.67}, "arms": {"with": [{"error": null}], "without": [{"error": null}]}},
+           {"name": "demo-negative", "aggregates": {"score": 1.0, "delta": 0.0}, "arms": {"with": [{"error": null}], "without": [{"error": null}]}}]}
+EOF
+: >"$log"
+run_pp eval-run "$shell" demo --quote "oui" -- PATH="$work/stub:$work/sandbox:$NOSANDBOX" STUB_LOG="$log" STUB_RESULT="$work/shell-green.json"
+expect_pp "deux passages : exit 0" 0
+[[ $(grep -c 'plugin eval' "$log") == 2 ]] && pass "deux passages lancés" || fail "deux passages lancés" "$(cat "$log")"
+grep 'plugin eval' "$log" | grep -F -- '--case demo-negative' | grep -qF -- '--allow-tools' \
+  && fail "le cas sans Bash ne reçoit pas Bash" "$(cat "$log")" || pass "le cas sans Bash ne reçoit pas Bash"
+grep 'plugin eval' "$log" | grep -F -- '--case demo-shell' | grep -qF -- '--allow-tools Bash' \
+  && pass "le cas qui déclare Bash le reçoit" || fail "le cas qui déclare Bash le reçoit" "$(cat "$log")"
+expect_output "un verdict pour les deux passages" '^verdict : vert'
+expect_output "chaque cas jugé" '^ok : demo-shell .*' 
+expect_output "chaque cas jugé, l'autre aussi" '^ok : demo-negative '
+expect_output "le coût des deux passages réunis" '^coût : 2,40 USD'
+grep 'plugin eval' "$log" | sed -n 2p | grep -qE -- '--max-cost-usd 1\.8 ' \
+  && pass "le second passage reçoit ce qui reste du plafond" || fail "le second passage reçoit ce qui reste du plafond" "$(cat "$log")"
+: >"$log"
+run_pp eval-run "$shell" demo --quote "oui" --max-cost 1 -- PATH="$work/stub:$work/sandbox:$NOSANDBOX" STUB_LOG="$log" STUB_RESULT="$work/shell-green.json"
+expect_pp "plafond atteint au premier passage : exit 2" 2
+[[ $(grep -c 'plugin eval' "$log") == 1 ]] && pass "plafond atteint : le second passage n'est pas lancé" || fail "plafond atteint : le second passage n'est pas lancé" "$(cat "$log")"
+expect_output "plafond atteint : dit" 'plafond atteint'
 
 echo "# eval-verdict"
 # verdict <label> <exit> <pattern> <jq filter on green.json>
