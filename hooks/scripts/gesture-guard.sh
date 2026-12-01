@@ -15,6 +15,9 @@
 # In a managed plugin repository, it also refuses an AskUserQuestion call whose answers Claude
 # filled in itself: only Soon answers — the interactive dialog still shows, but another host may
 # keep that answer without showing anything, and consent-capture would read it as Soon's.
+# Only what runs is judged: the command is lexed into the simple commands the shell would run
+# (lex). A quoted text, a comment, the body of a heredoc or a herestring nobody's shell reads, and
+# what Edit and Write write are data; $(…), `…`, <(…), bash -c, sh -c and eval are judged in turn.
 # Installed for the account, it sees every Bash call and every write of every session: outside its
 # context it is inert, even without jq or on an unreadable input. Not proof against a determined
 # bypass (a script that pushes), it stops the gesture typed by mistake.
@@ -29,7 +32,8 @@ GESTURE_WORDS='push|gh[[:space:]]|pp\.sh|\.plugin-plugin/|filter-(branch|repo)|p
 # shellcheck source=../../scripts/lib/consent.sh
 source "${BASH_SOURCE[0]%/*}/../../scripts/lib/consent.sh" 2>/dev/null || exit 0
 JOURNAL='\.plugin-plugin/(pending|consents\.log)'
-JOURNAL_WRITE='>|(^|[^[:alnum:]_-])(tee|rm|mv|cp|touch|truncate|dd|ln|install|chmod)([^[:alnum:]_-]|$)|sed[^|;&]*[[:space:]]-i'
+# The commands that write the files they are given; sed only with -i, and only its files.
+JOURNAL_WRITERS=" tee rm mv cp touch truncate dd ln install chmod "
 JOURNAL_REASON="l'annonce (.plugin-plugin/pending) ne s'écrit que par pp.sh, le journal des accords (.plugin-plugin/consents.log) que par le hook consent-capture ; jamais par un outil."
 
 # json_string <name> <key>: <name> set to the string value of "<key>" in the input, its escapes
@@ -133,22 +137,269 @@ graphql_mutation() {
   ((!found))
 }
 
+# command_at <words...>: CMD_AT, the index of the word that runs — after assignments, wrappers
+# and reserved words —, or the count of words when none does.
+command_at() {
+  local -a a=("$@")
+  CMD_AT=0
+  while ((CMD_AT < ${#a[@]})); do
+    case ${a[CMD_AT]} in
+      [A-Za-z_]*=*) ;;
+      env | command | exec | sudo | time | nohup | nice | builtin) ;;
+      '{' | '}' | '!' | if | then | elif | else | fi | do | done | while | until | '[[' | ']]') ;;
+      *) return 0 ;;
+    esac
+    CMD_AT=$((CMD_AT + 1))
+  done
+}
+
+# lex <text>: appends to CMDS the simple commands the shell would run from <text>, each one's
+# words joined by \x1f, and to CMD_REDIRS the targets of its redirections. Only what runs counts:
+# a quoted word is one word, a comment is skipped, the body of a heredoc and a herestring are data
+# unless a shell reads them; the text of $(…), `…`, <(…) and >(…) — in a double-quoted word or an
+# unquoted heredoc too —, the script of bash -c, sh -c or zsh -c and the words of eval are lexed
+# in their turn. Builtins only: it runs in the context stage.
+LEX_DEPTH=0
+lex() {
+  local rest=$1 w="" have=0 m c redirect=0 here=0 line_shell=0
+  local -a words=() redirs=() pend=()
+  ((LEX_DEPTH < 8)) || return 0
+  LEX_DEPTH=$((LEX_DEPTH + 1))
+  while [[ -n $rest ]]; do
+    # A plain run, at once; the first character is tested first: a regex that fails on a long text
+    # would scan all of it.
+    c=${rest:0:1}
+    if [[ $c != [[:space:]\'\"\\\$\`\;\&\|\<\>\(\)] ]] && [[ $rest =~ ^[^[:space:]\'\"\\\$\`\;\&\|\<\>\(\)]+ ]]; then
+      m=${BASH_REMATCH[0]}
+      if ((!have)) && [[ $m == '#'* ]]; then
+        if [[ $rest == *$'\n'* ]]; then rest=$'\n'${rest#*$'\n'}; else rest=""; fi
+        continue
+      fi
+      w+=$m have=1 rest=${rest:${#m}}
+      continue
+    fi
+    case $c in
+      $'\n') lex_word; lex_end; rest=${rest:1}; lex_heredocs ;;
+      ' ' | $'\t' | $'\r') lex_word; rest=${rest:1} ;;
+      \\)
+        [[ ${rest:1:1} == $'\n' ]] || { w+=${rest:1:1}; have=1; }
+        rest=${rest:2}
+        ;;
+      \')
+        rest=${rest:1}
+        if [[ $rest == *\'* ]]; then w+=${rest%%\'*}; rest=${rest#*\'}; else w+=$rest; rest=""; fi
+        have=1
+        ;;
+      \") rest=${rest:1}; lex_quoted 1; have=1 ;;
+      \$)
+        case ${rest:1:1} in
+          \()
+            if [[ ${rest:2:1} == \( ]]; then rest=${rest:3}; lex_inner; [[ $rest == \)* ]] && rest=${rest:1}
+            else rest=${rest:2}; lex_inner; lex "$INNER"
+            fi
+            w+=SUBSTITUTION have=1
+            ;;
+          \')
+            rest=${rest:2}
+            if [[ $rest =~ ^(([^\'\\]|\\.)*)\' ]]; then w+=${BASH_REMATCH[1]}; rest=${rest:$((${#BASH_REMATCH[0]}))}; else w+=$rest; rest=""; fi
+            have=1
+            ;;
+          *) w+=\$ have=1 rest=${rest:1} ;;
+        esac
+        ;;
+      \`)
+        rest=${rest:1}
+        if [[ $rest =~ ^(([^\`\\]|\\.)*)\` ]]; then lex "${BASH_REMATCH[1]}"; rest=${rest:$((${#BASH_REMATCH[0]}))}; else lex "$rest"; rest=""; fi
+        w+=SUBSTITUTION have=1
+        ;;
+      \; | \|) lex_word; lex_end; rest=${rest:1} ;;
+      \&)
+        if [[ ${rest:1:1} == \> ]]; then lex_word; rest=${rest:1}; lex_redirect
+        else lex_word; lex_end; rest=${rest:1}; fi
+        ;;
+      \( | \)) lex_word; lex_end; rest=${rest:1} ;;
+      \< | \>)
+        if [[ ${rest:1:1} == \( ]]; then
+          lex_word; rest=${rest:2}; lex_inner; lex "$INNER"
+        elif [[ $rest == '<<<'* ]]; then
+          lex_word; rest=${rest:3}; here=1
+        elif [[ $rest == '<<'* ]]; then
+          lex_word; rest=${rest:2}; lex_heredoc_start
+        else
+          # A word of digits before it is a file descriptor, not an argument.
+          [[ $w =~ ^[0-9]+$ ]] && w="" have=0
+          lex_word; lex_redirect
+        fi
+        ;;
+      *) w+=$c have=1 rest=${rest:1} ;;
+    esac
+  done
+  lex_word
+  lex_end
+  LEX_DEPTH=$((LEX_DEPTH - 1))
+}
+
+# lex_word: the word read so far ends — a redirection's target, a herestring, or an argument.
+lex_word() {
+  ((have)) || return 0
+  if ((redirect)); then redirs+=("$w") redirect=0
+  elif ((here)); then
+    here=0
+    command_at ${words[@]+"${words[@]}"}
+    [[ ${words[CMD_AT]-} =~ ^(.*/)?(bash|sh|zsh|dash)$ ]] && lex "$w"
+  else words+=("$w")
+  fi
+  w="" have=0
+}
+
+# lex_redirect: from <, >, >>, >|, &> or 2>, up to its target; a duplication (>&2) has none.
+lex_redirect() {
+  [[ $rest =~ ^[\<\>]+[\|]? ]] && rest=${rest:${#BASH_REMATCH[0]}}
+  if [[ $rest =~ ^\&[0-9-]+ ]]; then rest=${rest:${#BASH_REMATCH[0]}}; return 0; fi
+  redirect=1
+}
+
+# lex_end: the simple command read so far ends; one that runs a script runs it in its turn.
+lex_end() {
+  local k IFS=$'\x1f'
+  lex_word
+  ((${#words[@]} || ${#redirs[@]})) || return 0
+  CMDS+=("${words[*]-}")
+  CMD_REDIRS+=("${redirs[*]-}")
+  IFS=$' \t\n'
+  command_at ${words[@]+"${words[@]}"}
+  k=$CMD_AT
+  if [[ ${words[k]-} =~ ^(.*/)?(bash|sh|zsh|dash)$ ]]; then
+    if [[ ${words[k + 1]-} =~ ^-[a-z]*c[a-z]*$ ]]; then lex "${words[k + 2]-}"
+    else line_shell=1
+    fi
+  elif [[ ${words[k]-} =~ ^(eval|source|\.)$ ]]; then
+    [[ ${words[k]} == eval ]] && lex "${words[*]:k+1}"
+    [[ ${words[k]} != eval ]] && line_shell=1
+  fi
+  words=() redirs=()
+}
+
+# lex_quoted <stop>: a double-quoted text, up to its closing quote when <stop> is 1, else to the
+# end: escapes, and substitutions lexed; nothing else runs.
+lex_quoted() {
+  local stop=$1
+  while [[ -n $rest ]]; do
+    if [[ ${rest:0:1} != [\"\\\$\`] ]] && [[ $rest =~ ^[^\"\\\$\`]+ ]]; then w+=${BASH_REMATCH[0]}; rest=${rest:${#BASH_REMATCH[0]}}; continue; fi
+    case ${rest:0:1} in
+      \") if ((stop)); then rest=${rest:1}; return 0; fi; w+=\"; rest=${rest:1} ;;
+      \\) w+=${rest:1:1}; rest=${rest:2} ;;
+      \$)
+        if [[ ${rest:1:2} == '((' ]]; then rest=${rest:3}; lex_inner; [[ $rest == \)* ]] && rest=${rest:1}
+        elif [[ ${rest:1:1} == \( ]]; then rest=${rest:2}; lex_inner; lex "$INNER"
+        else w+=\$; rest=${rest:1}
+        fi
+        ;;
+      \`)
+        rest=${rest:1}
+        if [[ $rest =~ ^(([^\`\\]|\\.)*)\` ]]; then lex "${BASH_REMATCH[1]}"; rest=${rest:$((${#BASH_REMATCH[0]}))}; else lex "$rest"; rest=""; fi
+        ;;
+    esac
+  done
+}
+
+# lex_inner: INNER, the text up to the parenthesis that closes the one just read, quotes and
+# nesting followed; rest goes on after it.
+lex_inner() {
+  local depth=1 ch i=0 n=${#rest}
+  while ((i < n)); do
+    ch=${rest:i:1}
+    case $ch in
+      \() depth=$((depth + 1)) ;;
+      \)) depth=$((depth - 1)); ((depth)) || break ;;
+      \\) i=$((i + 1)) ;;
+      \') while ((++i < n)) && [[ ${rest:i:1} != \' ]]; do :; done ;;
+      \") while ((++i < n)) && [[ ${rest:i:1} != \" ]]; do [[ ${rest:i:1} == \\ ]] && i=$((i + 1)); done ;;
+    esac
+    i=$((i + 1))
+  done
+  INNER=${rest:0:i}
+  rest=${rest:i+1}
+}
+
+# lex_heredoc_start: after <<, its delimiter; the body is read at the end of the line.
+lex_heredoc_start() {
+  local strip=0 delim="" quoted=0
+  [[ $rest == -* ]] && { strip=1; rest=${rest:1}; }
+  [[ $rest =~ ^[[:blank:]]* ]] && rest=${rest:${#BASH_REMATCH[0]}}
+  while [[ -n $rest && $rest =~ ^([^[:space:]\;\&\|\<\>\(\)]) ]]; do
+    case ${rest:0:1} in
+      \' | \") quoted=1; c=${rest:0:1}; rest=${rest:1}; delim+=${rest%%"$c"*}; rest=${rest#*"$c"} ;;
+      \\) quoted=1; delim+=${rest:1:1}; rest=${rest:2} ;;
+      *) delim+=${rest:0:1}; rest=${rest:1} ;;
+    esac
+  done
+  pend+=("$strip"$'\x1f'"$quoted"$'\x1f'"$delim")
+}
+
+# lex_heredocs: the bodies of the heredocs of the line just ended. Data, unless a shell on that
+# line reads them; an unquoted one still runs its substitutions.
+lex_heredocs() {
+  local spec strip quoted delim body r
+  for spec in ${pend[@]+"${pend[@]}"}; do
+    IFS=$'\x1f' read -r strip quoted delim <<<"$spec"
+    r=$'\n'$rest
+    if ((strip)); then
+      shopt -s extglob
+      if [[ $r == *$'\n'*($'\t')"$delim"$'\n'* ]]; then body=${r%%$'\n'*($'\t')"$delim"$'\n'*}; rest=${r#*$'\n'*($'\t')"$delim"$'\n'}
+      elif [[ $r == *$'\n'*($'\t')"$delim" ]]; then body=${r%$'\n'*($'\t')"$delim"}; rest=""
+      else body=$r rest=""; fi
+    elif [[ $r == *$'\n'"$delim"$'\n'* ]]; then body=${r%%$'\n'"$delim"$'\n'*}; rest=${r#*$'\n'"$delim"$'\n'}
+    elif [[ $r == *$'\n'"$delim" ]]; then body=${r%$'\n'"$delim"}; rest=""
+    else body=$r rest=""
+    fi
+    body=${body#$'\n'}
+    if ((line_shell)); then lex "$body"
+    elif ((!quoted)); then
+      local saved=$rest w="" have=0
+      rest=$body
+      lex_quoted 0
+      rest=$saved
+    fi
+  done
+  pend=() line_shell=0
+}
+
+# journal_written <words> <redirs>: true when the simple command writes the announcement or the
+# journal of consents — as the target of a redirection, or as a file a writing command is given.
+journal_written() {
+  local -a t=() r=()
+  local k word arg script=1
+  [[ -z $1 ]] || IFS=$'\x1f' read -r -d '' -a t <<<"$1"$'\x1f' || true
+  [[ -z $2 ]] || IFS=$'\x1f' read -r -d '' -a r <<<"$2"$'\x1f' || true
+  for arg in ${r[@]+"${r[@]}"}; do [[ $arg =~ (^|/)$JOURNAL$ ]] && return 0; done
+  command_at ${t[@]+"${t[@]}"}
+  word=${t[CMD_AT]-}
+  word=${word##*/}
+  if [[ $JOURNAL_WRITERS == *" $word "* ]]; then
+    for arg in "${t[@]:CMD_AT+1}"; do [[ $arg =~ $JOURNAL ]] && return 0; done
+  elif [[ $word == sed && " ${t[*]:CMD_AT+1} " =~ \ (-i|--in-place|-[a-zA-Z]*i)[^\ ]*\  ]]; then
+    for ((k = CMD_AT + 1; k < ${#t[@]}; k++)); do
+      case ${t[k]} in
+        -e | -f | --expression | --file) script=0; k=$((k + 1)) ;;
+        -*) ;;
+        *) if ((script)); then script=0; elif [[ ${t[k]} =~ $JOURNAL ]]; then return 0; fi ;;
+      esac
+    done
+  fi
+  return 1
+}
+
 # segment <dir> <tokens...>: one simple command, run from <dir>. Sets CURDIR after a cd.
 segment() {
   local dir=$1 word i
   shift
   local -a t=("$@")
-  i=0
-  # Skip assignments, wrappers and an inline script: the command word is what runs.
-  while ((i < ${#t[@]})); do
-    case ${t[i]} in
-      [A-Za-z_]*=*) i=$((i + 1)) ;;
-      env | command | exec | sudo | time | nohup | nice) i=$((i + 1)) ;;
-      bash | sh | zsh) if [[ ${t[i + 1]:-} =~ ^-[a-z]*c$ ]]; then i=$((i + 2)); else break; fi ;;
-      *) break ;;
-    esac
-  done
+  # The command word is what runs; a shell given a script has had it lexed already.
+  command_at "$@"
+  i=$CMD_AT
   ((i < ${#t[@]})) || return 0
+  [[ ${t[i]} =~ ^(.*/)?(bash|sh|zsh|dash)$ && ${t[i + 1]:-} =~ ^-[a-z]*c[a-z]*$ ]] && return 0
   word=${t[i]##*/}
   case $word in
     cd)
@@ -228,24 +479,28 @@ segment() {
   esac
 }
 
-# walk: the command, run from cwd, split into simple commands on the shell's separators and
-# substitutions, quotes peeled off each word; sets gesture, destructive, context — the gesture
-# reaches the context — and context_cwd — the session is in it. Both stages walk it the same way.
+# walk: the command, run from cwd, lexed into the simple commands that run (lex); sets gesture,
+# destructive, context — the gesture reaches the context —, context_cwd — the session is in it —
+# and journal_write — a command writes the journal. Both stages walk it the same way.
 walk() {
-  local split=$command separator part k
-  local -a segments words
-  gesture="" destructive="" context=0
+  # Bytes, not characters: every character the lexer looks for is ASCII, and in a UTF-8 locale each
+  # substring would be counted from the start.
+  local k LC_ALL=C
+  local -a words
+  gesture="" destructive="" context=0 journal_write=0
   CURDIR=$(resolve "${cwd:-.}" /)
   in_context "$CURDIR" && context_cwd=1 || context_cwd=0
-  for separator in '&&' '||' ';' '|' '&' '$(' '`' '(' ')' $'\n'; do split=${split//"$separator"/$'\x1e'}; done
-  IFS=$'\x1e' read -r -d '' -a segments <<<"$split" || true
-  for part in "${segments[@]}"; do
-    read -r -a words <<<"$part" || true
+  # The decision walks the command the context stage lexed: lexed once.
+  if [[ ${LEXED-} != "$command" || -z ${LEXED+set} ]]; then
+    CMDS=() CMD_REDIRS=() LEX_DEPTH=0
+    lex "$command"
+    LEXED=$command
+  fi
+  for k in "${!CMDS[@]}"; do
+    journal_written "${CMDS[k]}" "${CMD_REDIRS[k]}" && journal_write=1
+    [[ -n ${CMDS[k]} ]] || continue
+    IFS=$'\x1f' read -r -d '' -a words <<<"${CMDS[k]}"$'\x1f' || true
     ((${#words[@]})) || continue
-    for k in "${!words[@]}"; do
-      words[k]=${words[k]#[\"\'\{]}
-      words[k]=${words[k]%[\"\'\}]}
-    done
     segment "$CURDIR" "${words[@]}"
   done
 }
@@ -261,10 +516,8 @@ case $tool in
     # An unreadable cwd is no context; the command may still name one.
     json_string cwd cwd && [[ $cwd == /* ]] || cwd=""
     json_string command command || command=""
-    if ! [[ $command =~ $JOURNAL && $command =~ $JOURNAL_WRITE ]]; then
-      walk
-      ((context_cwd)) || ((context)) || exit 0
-    fi
+    walk
+    ((journal_write)) || ((context_cwd)) || ((context)) || exit 0
     ;;
   AskUserQuestion)
     # A non-empty "answers" object in the call, in a managed project. A quote inside a JSON string
@@ -300,11 +553,8 @@ case $tool in
   *) exit 0 ;;
 esac
 command=$(jq -r '.tool_input.command // empty | strings' <<<"$input")
-if [[ $command =~ $JOURNAL ]] && grep -qE "$JOURNAL_WRITE" <<<"$command"; then
-  block "$JOURNAL_REASON"
-fi
-
 walk
+((journal_write)) && block "$JOURNAL_REASON"
 ((context_cwd)) || ((context)) || exit 0
 [[ -n $gesture || -n $destructive ]] || exit 0
 [[ -z $destructive ]] || block "geste destructif refusé : $destructive. plugin-plugin ne supprime aucun dépôt, ne force aucun push, ne réécrit aucun historique publié, ne retire aucun plugin et ne fusionne rien."

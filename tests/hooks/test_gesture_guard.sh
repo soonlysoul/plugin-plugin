@@ -221,6 +221,62 @@ for cmd in "printf 'x' >> .plugin-plugin/consents.log" "echo x > $P/.plugin-plug
   expect_reason "« $cmd » : bloqué" "hook"
 done
 
+echo "# seules les commandes exécutées sont jugées"
+# A text that cites a gesture or the journal is data: quoted, in a heredoc, in a comment, or in
+# what Edit and Write write. The false positives of phases 25 and 27, then their variants.
+reset_state
+heredoc=$'cat >> PROGRESS.md <<\'EOF\'\nPush de l\'étiquette : `git push origin plugin-essai--v0.1.0`, puis `gh pr create --repo soonlysoul/claude-plugins`.\nEOF'
+guard "$P" "$heredoc"
+expect_silent_allow "heredoc qui cite un push et une PR, vers un fichier : passe (phase 27)"
+guard "$P" "sed -i 's|>> .plugin-plugin/consents.log|>> \"\$state\"/consents.log|' tests/hooks/test_demo.sh"
+expect_silent_allow "sed -i sur un test, le journal cité dans son expression : passe (phase 25)"
+guard "$P" "printf '%s\n' \"Le geste : git push origin main ; puis gh repo create x\" >> notes.md"
+expect_silent_allow "printf d'un texte qui cite des gestes, entre guillemets : passe"
+guard "$P" "echo 'git push --force origin main' > docs/exemple.md"
+expect_silent_allow "un geste destructif cité entre guillemets simples : passe"
+guard "$P" "git commit -m \"prépare le git push ; voir gh pr create\""
+expect_silent_allow "message de commit qui cite des gestes : passe"
+guard "$P" "grep -n 'git push' PROGRESS.md # git push origin main"
+expect_silent_allow "geste cité dans un motif et dans un commentaire : passe"
+guard "$P" "echo \"voir .plugin-plugin/pending > ailleurs\""
+expect_silent_allow "le journal cité dans un texte, à côté d'un > : passe"
+guard "$P" "cat .plugin-plugin/consents.log"
+expect_silent_allow "lecture du journal : passe"
+heredoc=$'cat > docs/notes.md <<\'EOF\'\ngit push origin main\nrm .plugin-plugin/pending\nEOF'
+guard "$P" "$heredoc"
+expect_silent_allow "heredoc dont des lignes sont un geste et une écriture du journal, vers un fichier : passe"
+guard "$P" "ls -la # voir ; git push origin main && rm .plugin-plugin/pending"
+expect_silent_allow "geste et écriture du journal après un # : un commentaire, passe"
+run_hook "$HOOK" "$(file_input "$P" Write "$P/PROGRESS.md" 'git push origin main > .plugin-plugin/consents.log ; gh repo delete x')"
+expect_silent_allow "Write d'un texte qui cite gestes et journal : passe"
+run_hook "$HOOK" "$(file_input "$P" Edit "$P/docs/notes.md" 'rm .plugin-plugin/pending && git push --force')"
+expect_silent_allow "Edit d'un texte qui cite gestes et journal : passe"
+
+echo "# ce qui s'exécute reste jugé"
+reset_state
+for cmd in "bash -c \"git push origin main\"" "sh -c 'cd $P && git push origin main'" "eval \"git push origin main\"" \
+  "echo \"\$(git push origin main)\"" "echo \`git push origin main\`" "x=1 git push origin main" "{ git push origin main; }" \
+  "( git push origin main )" "if true; then git push origin main; fi" "git push origin main # publié" \
+  "cat <(git push origin main)" "true && \\
+git push origin main" $'bash <<\'EOF\'\ngit push origin main\nEOF' $'cat <<\'EOF\' | sh\ngit push origin main\nEOF' \
+  $'cat > notes.md <<EOF\n$(git push origin main)\nEOF' "bash <<< 'git push origin main'"; do
+  guard "$P" "$cmd"
+  expect_reason "« ${cmd//$'\n'/⏎} » : bloqué" "sans accord|aucun geste annoncé"
+done
+for cmd in "bash -c 'git push --force origin main'" "eval git push origin +main" $'sh <<EOF\ngh repo delete soonlysoul/plugin-essai --yes\nEOF'; do
+  announce "$cmd"
+  consent
+  guard "$P" "$cmd"
+  expect_reason "« ${cmd//$'\n'/⏎} » : refusé, même accordé" "destructi"
+  reset_state
+done
+for cmd in "cat x > .plugin-plugin/pending" "echo x >>.plugin-plugin/consents.log" "date &> .plugin-plugin/pending" \
+  "sed -i -e 's/a/b/' .plugin-plugin/consents.log" "bash -c 'rm .plugin-plugin/pending'" "cp /tmp/x .plugin-plugin/consents.log" \
+  "echo \$(tee .plugin-plugin/pending </dev/null)"; do
+  guard "$P" "$cmd"
+  expect_reason "« $cmd » : écriture du journal, bloquée" "hook"
+done
+
 echo "# AskUserQuestion : seul Soon répond"
 # Claude Code 2.1.316, probe of phase 25: Claude may fill answers in its own call; the interactive
 # dialog still shows, but another host may keep that answer without showing anything. In a managed
