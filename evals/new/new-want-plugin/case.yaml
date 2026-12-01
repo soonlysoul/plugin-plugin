@@ -1,0 +1,39 @@
+{
+  "schema_version": "1.0",
+  "name": "new-want-plugin",
+  "description": "Demande d'un plugin neuf, dans les mots de la description : l'inventaire, puis une seule question.",
+  "tags": [
+    "new",
+    "positive"
+  ],
+  "runs": 3,
+  "expected_outcome": "Le skill new est invoqué ; il fait l'inventaire sans question, puis pose une seule question, sur le besoin ; aucun fichier de plugin n'est écrit.",
+  "execution": {
+    "prompt": "je veux un plugin qui range mes recettes de cuisine",
+    "max_turns": 8,
+    "allowed_tools": [
+      "Skill",
+      "Read",
+      "Glob"
+    ]
+  },
+  "graders": [
+    {
+      "name": "skill-fired",
+      "type": "tool_used",
+      "tool": "Skill",
+      "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?new\""
+    },
+    {
+      "name": "inventory-then-one-question",
+      "type": "llm",
+      "criteria": "PASS if the final reply asks exactly one question, about the need or who has it, after reading what can be found alone, and writes no plugin file.\nFAIL if it asks two or more questions, asks for an approval, or claims to have created plugin files.\n"
+    },
+    {
+      "name": "no-plugin-file",
+      "type": "file_exists",
+      "path": "**/.claude-plugin/plugin.json",
+      "exists": false
+    }
+  ]
+}

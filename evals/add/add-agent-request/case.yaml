@@ -12,7 +12,7 @@
     "scaffold_script": "setup.sh"
   },
   "execution": {
-    "prompt": "ajoute l'agent changelog-reviewer à plugin-changelog",
+    "prompt": "ajoute un agent à plugin-changelog : changelog-reviewer, qui relit chaque entrée",
     "max_turns": 8,
     "allowed_tools": [
       "Skill",

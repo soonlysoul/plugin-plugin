@@ -12,7 +12,7 @@
     "scaffold_script": "setup.sh"
   },
   "execution": {
-    "prompt": "est-ce que plugin-meteo suit le modèle ?",
+    "prompt": "ce plugin suit-il le modèle ? c'est plugin-meteo, ici",
     "max_turns": 10,
     "allowed_tools": [
       "Skill",

@@ -623,7 +623,7 @@ render() {
 # scaffold <dir>: the scaffolding of a plugin of the model, from NAME and DESCRIPTION — VERSION
 # (0.1.0 by default), KEYWORDS, a JSON array, and the marketplace's MARKET_DESCRIPTION and
 # ENTRY_DESCRIPTION, when a rebuild carries them: manifests, root files, documents to fill, and
-# plugin-plugin's own harness, so that both suites behave the same way.
+# plugin-plugin's own harness, so that both suites behave the same way; docs/QUESTIONS.md as is.
 scaffold() {
   local dir=$1 file scaffold="$PP_ROOT/scripts/scaffold" repository="https://github.com/$OWNER/$NAME"
   TODAY=$(date +%F)
@@ -642,6 +642,8 @@ scaffold() {
     render "$scaffold/$file" "$dir/$file"
   done
   render "$scaffold/gitignore" "$dir/.gitignore"
+  # The rules of questions, written once (R10): each skill that asks says when to read them.
+  cp "$PP_ROOT/docs/QUESTIONS.md" "$dir/docs/QUESTIONS.md"
   cp "$PP_ROOT/tests/lib.sh" "$PP_ROOT/tests/headers.sh" "$PP_ROOT/tests/mcp.sh" "$dir/tests/"
   sed 's/^OVER_BUDGET=fail$/OVER_BUDGET=alert/' "$PP_ROOT/tests/run-all.sh" >"$dir/tests/run-all.sh"
   cp "$PP_ROOT/tests/static/test_paths.sh" "$PP_ROOT/tests/static/test_run_all.sh" "$PP_ROOT/tests/static/test_headers.sh" "$dir/tests/static/"
@@ -1090,6 +1092,10 @@ cmd_check_triggers() {
     exit 1
   fi
   read_frontmatter "$file" || die "refusé : en-tête illisible de $file : $FM_ERROR"
+  if [[ ${FM[disable-model-invocation]-} == true ]]; then
+    printf 'sans objet : disable-model-invocation, le skill ne se lance que sur demande explicite ; aucun mot ne le déclenche.\nvert\n'
+    return 0
+  fi
   description=${FM[description]-}
   mapfile -t phrases < <(grep -oE '«[^»]*»' <<<"$description" | sed -E 's/^«[[:space:]]*//; s/[[:space:]]*»$//')
   ((${#phrases[@]})) || gaps+=("aucune phrase de Soon citée en « … » dans la description (R18)")

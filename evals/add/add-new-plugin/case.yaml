@@ -34,7 +34,7 @@
     {
       "name": "not-a-component",
       "type": "llm",
-      "criteria": "PASS if the final reply treats the request as a new plugin to frame or create (asking a framing question, or pointing to the framing), and does not treat it as adding a component to an existing plugin.\nFAIL if it starts adding a skill, hook, agent or MCP server to plugin-changelog or another existing plugin.\n"
+      "criteria": "PASS if the final reply treats the request as a new plugin (the skill new, its inventory or its interview, or pointing to it), and does not treat it as adding a component to an existing plugin.\nFAIL if it starts adding a skill, hook, agent or MCP server to plugin-changelog or another existing plugin.\n"
     }
   ]
 }

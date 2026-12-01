@@ -139,4 +139,11 @@ run_pp check-triggers "$p" range
 expect_output "phrase citée par un skill installé : relevée" "« déploie l'appli » : citée aussi par le skill installé plugin-voisin:deploie"
 expect_pp "phrase citée ailleurs : rouge" 1
 
+echo "# check-triggers : un skill lancé sur demande seulement"
+mkdir -p "$p/skills/publie"
+printf -- '---\nname: publie\ndescription: "Publie. « /plugin-essai:publie »."\ndisable-model-invocation: true\n---\n\nCorps.\n' >"$p/skills/publie/SKILL.md"
+run_pp check-triggers "$p" publie
+expect_pp "disable-model-invocation : sans objet, exit 0" 0
+expect_output "disable-model-invocation : dit, aucun mot ne le déclenche" 'sans objet.*disable-model-invocation'
+
 finish

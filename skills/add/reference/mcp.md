@@ -6,7 +6,7 @@ The server already exists: this procedure declares it, it never writes its code 
 
 ## 1. The server and its values
 
-Ask, one question at a time: the server's name, in kebab-case; local or remote.
+Read them in the fiche, where the interview settled them: the server's name, in kebab-case; local or remote.
 
 - **Local**: the launcher, a bash script of the plugin, `scripts/<name>.sh`, that the declaration runs with `bash` from the plugin's root. It starts a server already on the machine, and says on stderr what is missing when it is not there; it never installs anything (`npm install`, `npx`, `pip install`, `uvx`…). If the launcher does not exist yet, add it first as a script of this skill — `reference/script.md`, its caller `.mcp.json` —, then come back here. Then its arguments, and the names of the variables it reads from the user's environment.
 - **Remote**: its address, in HTTPS or WSS only; the headers it needs, each secret one as `${VAR}`.
@@ -15,7 +15,7 @@ A value the user keeps to themselves — a token, a key, a path of their own —
 
 ## 2. Red
 
-Run `bash <pp> add-mcp <folder> --name <name> (--launcher scripts/<name>.sh [--args "<a>,<b>"] [--env "<VAR>,<VAR>"] | --url <address> [--header '<Name>=<value>']…) --test-only`. A refusal names the broken rule — address in HTTP, launcher absent or outside `scripts/`, an imperative install, a secret in clear, a variable outside `${VAR}` —: relay it, fix it with the user, and run again. Otherwise it writes the server's test alone, `tests/static/test_mcp_<name>.sh` with each `-` of the name turned to `_`: run the path its `écrit :` line gives. It must fail on « serveur <name> déclaré ». Record the output and the exit code.
+Run `bash <pp> add-mcp <folder> --name <name> (--launcher scripts/<name>.sh [--args "<a>,<b>"] [--env "<VAR>,<VAR>"] | --url <address> [--header '<Name>=<value>']…) --test-only`. A refusal names the broken rule — address in HTTP, launcher absent or outside `scripts/`, an imperative install, a secret in clear, a variable outside `${VAR}` —: relay it: the fiche holds a value the model refuses — a blocker for the bilan (`checkpoint block`), never fixed by guess. Otherwise it writes the server's test alone, `tests/static/test_mcp_<name>.sh` with each `-` of the name turned to `_`: run the path its `écrit :` line gives. It must fail on « serveur <name> déclaré ». Record the output and the exit code.
 
 ## 3. The declaration
 

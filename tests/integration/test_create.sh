@@ -127,7 +127,7 @@ grep -qE '^api repos/soonlysoul/plugin-essai( |$)' "$log" 2>/dev/null && pass "l
 grep -qE 'suite du plugin créé : exit 0' <<<"$PP_OUTPUT" && pass "create lance la suite du plugin créé, qui passe" \
   || fail "create lance la suite du plugin créé, qui passe" "$(tail -n 5 <<<"$PP_OUTPUT" | tr '\n' '|')"
 for file in .claude-plugin/plugin.json .claude-plugin/marketplace.json LICENSE README.md CHANGELOG.md PROGRESS.md .gitignore \
-  docs/INSTALLATION.md docs/USER_GUIDE.md docs/SECURITY.md docs/TROUBLESHOOTING.md \
+  docs/INSTALLATION.md docs/USER_GUIDE.md docs/SECURITY.md docs/TROUBLESHOOTING.md docs/QUESTIONS.md \
   tests/lib.sh tests/headers.sh tests/mcp.sh tests/run-all.sh tests/static/test_manifest.sh tests/static/test_paths.sh \
   tests/static/test_run_all.sh tests/static/test_headers.sh; do
   [[ -f $target/$file ]] && pass "créé : $file" || fail "créé : $file"
@@ -137,6 +137,8 @@ jq -e '.name == "plugin-essai" and .version == "0.1.0" and .description == "Plug
        and (has("keywords") | not)' \
   "$target/.claude-plugin/plugin.json" >/dev/null 2>&1 && pass "plugin.json au modèle, sans e-mail" \
   || fail "plugin.json au modèle, sans e-mail" "$(cat "$target/.claude-plugin/plugin.json" 2>&1 | head -c 300)"
+cmp -s "$target/docs/QUESTIONS.md" "$PLUGIN_ROOT/docs/QUESTIONS.md" && pass "les consignes de questions, écrites une fois, posées telles quelles (R10)" \
+  || fail "les consignes de questions, écrites une fois, posées telles quelles (R10)"
 grep -q '@' "$target/.claude-plugin/plugin.json" 2>/dev/null && fail "aucune adresse e-mail dans plugin.json" || pass "aucune adresse e-mail dans plugin.json"
 jq -e '.description == "Local marketplace for the plugin-essai Claude Code plugin." and .plugins[0].description == "Plugin d'"'"'essai."' \
   "$target/.claude-plugin/marketplace.json" >/dev/null 2>&1 && pass "marketplace.json décrite par la charpente" \

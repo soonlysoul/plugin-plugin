@@ -7,9 +7,15 @@ SUITE=test_components
 HOOKS_JSON="$PLUGIN_ROOT/hooks/hooks.json"
 
 echo "# skills"
-for skill in reaudit frame create resume add check release; do
+for skill in new add check release reaudit; do
   [[ -f $PLUGIN_ROOT/skills/$skill/SKILL.md ]] && pass "skill $skill présent" || fail "skill $skill présent"
 done
+# frame, create and resume are folded into new (phase 28), their suites into evals/new.
+for skill in frame create resume; do
+  [[ ! -e $PLUGIN_ROOT/skills/$skill && ! -e $PLUGIN_ROOT/evals/$skill ]] && pass "skill $skill retiré, sa suite aussi" \
+    || fail "skill $skill retiré, sa suite aussi"
+done
+[[ $(ls -d "$PLUGIN_ROOT"/skills/*/ | grep -c '') == 5 ]] && pass "cinq skills, aucun autre" || fail "cinq skills, aucun autre" "$(ls "$PLUGIN_ROOT/skills")"
 grep -qx 'disable-model-invocation: true' "$PLUGIN_ROOT/skills/reaudit/SKILL.md" 2>/dev/null \
   && pass "reaudit ne se lance que sur demande explicite" || fail "reaudit ne se lance que sur demande explicite"
 grep -qx 'disable-model-invocation: true' "$PLUGIN_ROOT/skills/release/SKILL.md" 2>/dev/null \

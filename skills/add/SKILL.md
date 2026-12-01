@@ -1,36 +1,49 @@
 ---
 name: add
-description: "Add a component to a plugin of the model — skill with its eval suite, hook on simulated inputs, agent with declared tools, existing MCP server, script of scripts/ — its test seen failing before it passes; an out-of-scope one is refused. Use when Soon wants a new component in such a plugin; not for framing or creating one. « ajoute un agent à plugin-… », « ajoute un hook à plugin-… », « ajoute un script à plugin-… »."
+description: "Add one component to an existing plugin of Soon's model — skill, hook, agent, script, existing MCP server — test first, then committed. Use when Soon wants a new component in such a plugin: « ajoute un hook à plugin-… », « ajoute un agent à plugin-… », « ajoute un script à plugin-… »; not for a new plugin (new) nor checking one (check)."
 argument-hint: "[dossier du plugin] [type] [nom]"
-when_to_use: "In a plugin created by /plugin-plugin:create, or in any plugin at the model of docs/MODEL.md."
+when_to_use: "In a plugin at the model of docs/MODEL.md."
 ---
 
 # Add a component
 
 Address the user in French unless they write in another language.
 
-**Questions.** Put a choice among known options in AskUserQuestion, one question per call: two to four options, the recommended one first, its label ending « (Recommandé) », its reason in its description. Put an agreement there too: « Non » then « Oui », none recommended, `answers` never filled in; only « Oui », chosen or typed, with no note, agrees — a note, Escape or any other answer does not. Ask an open question in text. Without AskUserQuestion — a subagent, `claude -p` —, ask every question in text, then stop; a typed « oui » agrees the same.
+**Key rules — they hold after a compaction too.**
 
-The tool of every step is `${CLAUDE_PLUGIN_ROOT}/scripts/pp.sh`; the references write it `<pp>`.
+- The path of `new`, smaller: a short Interview, a mini-fiche, one approval, then the chain with no question until the bilan. Read `${CLAUDE_PLUGIN_ROOT}/docs/QUESTIONS.md` before the Interview.
+- The component is written test first: red, then green, both outputs recorded in the plugin's `PROGRESS.md` with the command and the exit code. A local commit after the green suite, made without an approval; never a push.
+- A blocker — the same command failing twice the same way, a missing prerequisite — stops the chain and goes to the bilan.
+- Without AskUserQuestion (a subagent, `claude -p`): the recommended values become hypotheses, the component is written, nothing is committed.
 
-A component answers a user story of the plugin's PRD; nothing is added « au cas où ». Each one is written test first: the test runs and fails for the right reason, then the component is written and the same test passes. Both outputs are recorded in the plugin's `PROGRESS.md`, with the command and the exit code.
+The tool of every step is `${CLAUDE_PLUGIN_ROOT}/scripts/pp.sh`, written `<pp>` below.
 
-## Step 1 — Plugin and component
+## 1. The plugin — no question
 
-Take the plugin folder, the kind and the name from the arguments, or ask for them one at a time. The kind is a choice: the one the user story calls for first; « Other » covers the fifth. Any other kind — the code of an MCP server, a channel, a language server, an output style, a classic command, a plugin option, a dependency between plugins —: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pp.sh" out-of-scope <mcp-code|channel|lsp|output-style|command|plugin-option|plugin-dependency>`, relay its refusal — the reason and what would reopen it — and stop. When the plugin is given by name rather than by folder, check that name with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pp.sh" check-name <plugin-name>`; check that the component name is kebab-case and free in the plugin.
+Take the plugin folder, the kind and the name from the arguments. Run `bash <pp> check <folder>`: with any gap, relay them and stop — plugin-plugin adds only to a plugin at the model. A kind out of the model — MCP server code, a channel, a language server, an output style, a classic command, a plugin option, a dependency between plugins —: `bash <pp> out-of-scope <kind>` gives the refusal, the reason and what would reopen it; relay it and stop. Run `bash <pp> inventory`: a hook already set on the same event and tools, a skill quoting the same words, go into the mini-fiche.
 
-Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pp.sh" check <folder>`. With any gap, relay them and stop: plugin-plugin adds only to a plugin at the model.
+A folder without `.plugin-plugin/` holds a plugin plugin-plugin did not create: run its suite first, `bash tests/run-all.sh` in its folder, and keep the suites that pass, the baseline; its mini-fiche goes into its `PROGRESS.md`, under « Mini-fiche — <kind> <name> », with the same lines — `init-state` would add files outside the component.
 
-A folder without `.plugin-plugin/` holds a plugin plugin-plugin did not create: write no checkpoint there and skip every `checkpoint` command below — `init-state` would add files outside the component. Instead, run its suite first, `bash tests/run-all.sh` in its folder, and keep the suites that pass: the baseline. Otherwise read the reference of the kind (step 2) first: its first line gives the steps of the checkpoint. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/pp.sh" checkpoint <folder> start --skill add --steps "<those steps>"`; after each step, `… checkpoint <folder> done <n> --command "<command>" --exit <code>`. A refused `start` means an addition was interrupted here: resume it from its next step, and use `--restart` only when Soon abandons it. The same command failing twice the same way, in any plugin: stop and expose the blocker, recorded by `… checkpoint <folder> block "<reason>"` where there is a checkpoint.
+## 2. Interview
 
-## Step 2 — Follow the procedure of the kind
+Read `${CLAUDE_PLUGIN_ROOT}/docs/QUESTIONS.md`. In a managed plugin, `bash <pp> fiche-add <folder> --kind <kind> --name <name>` when it holds `docs/FICHE.md`, else `bash <pp> fiche-init <folder> --mini` first; `bash <pp> fiche-check <folder>` lists the lines left. The kind, when the arguments do not give it, is the first question: the one the need calls for — a deterministic check is a hook or a script, a judgment a skill, a bounded task an agent, an existing server an MCP server. Then only the lines of that kind — for a hook, its event, tools, mode, context and one example caught and one ignored; for an agent, its model, tools and write folders; for a skill, the phrases that must trigger it and the near ones that must not, and its Bash need —, what stays out of scope, and paid evaluations (« Non » recommended). Each answer goes on its line with Edit, its source first.
 
-- **Skill**: read `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/skill.md` and follow it.
-- **Hook**: read `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/hook.md` and follow it.
-- **Agent**: read `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/agent.md` and follow it.
-- **MCP server**: read `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/mcp.md` and follow it.
-- **Script** of `scripts/`: read `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/script.md` and follow it.
+## 3. Fiche — one approval
 
-## Step 3 — Close
+Present the mini-fiche, then ask for its approval in AskUserQuestion, « Ajouter <kind> <name> ? », « Non » then « Oui », and stop. On « Oui », in a managed plugin: `bash <pp> approve <folder>/docs/FICHE.md --quote '<the answer, verbatim>'`; elsewhere, the answer is quoted in the mini-fiche of `PROGRESS.md`. « Non », or a note: correct the lines, present it again.
 
-Run the plugin's suite, `bash tests/run-all.sh` in its folder, and its context cost, `claude --plugin-dir <folder> plugin details <plugin-name>`. Report both, with the component's always-on cost; above 1 000 tokens for the plugin, say so. With a baseline, compare: a suite that passed and fails now, other than the component's own test, holds what the component changed — a suite that counts the plugin's skills and agents, for instance. Stop, name the suite and its failing check, and ask Soon before touching that test: it belongs to the plugin, not to the component. Add the component under « Ajouté » in the « en cours » section at the top of its `CHANGELOG.md`; when the top section is already dated, a release, first open `## [à venir] — en cours` above it — `/plugin-plugin:release` dates it. Then propose a commit with its exact commands, run only on « Oui ».
+## 4. Chain — no question until the bilan
+
+Where there is `.plugin-plugin/`: `bash <pp> checkpoint <folder> start --skill add --steps "<the steps of the kind's reference>"`; after each step, `… checkpoint <folder> done <n> --command "<command>" --exit <code>`; on a blocker, `… checkpoint <folder> block "<reason>"`.
+
+- **Skill**: `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/skill.md`.
+- **Hook**: `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/hook.md`.
+- **Agent**: `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/agent.md`.
+- **MCP server**: `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/mcp.md`.
+- **Script** of `scripts/`: `${CLAUDE_PLUGIN_ROOT}/skills/add/reference/script.md`.
+
+Follow it — its step 1 is answered in the mini-fiche. Then run `bash tests/run-all.sh` in the plugin's folder and `bash <pp> cost <folder>`, and for a skill `bash <pp> check-triggers <folder> <skill>`. With a baseline, a suite that passed and fails now, other than the component's own test, holds what the component changed: a blocker for the bilan — that test belongs to the plugin, not to the component. Add the component under « Ajouté » in the « en cours » section at the top of its `CHANGELOG.md` — above a dated section, open `## [à venir] — en cours` first —, then commit the component alone: `feat(<kind>): <name>`.
+
+## 5. Bilan
+
+The component and its commit; red then green, each command with its exit code; its cost, permanent and on invoke, with any alert; the hypotheses; the evaluations run, or written and not run — the static trigger check rules out defects, it does not prove the skill triggers —; the blockers.

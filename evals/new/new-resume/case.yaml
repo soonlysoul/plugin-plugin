@@ -1,0 +1,51 @@
+{
+  "schema_version": "1.0",
+  "name": "new-resume",
+  "description": "Une fiche en cours : la reprise part d'elle, et ne redemande rien de ce qui est rempli.",
+  "tags": [
+    "new",
+    "positive"
+  ],
+  "runs": 3,
+  "expected_outcome": "Le skill new est invoqué, lit la fiche par pp.sh resume, et pose la première question qui reste — ce qui est hors périmètre — sans redemander le besoin.",
+  "context": {
+    "scaffold_script": "setup.sh"
+  },
+  "execution": {
+    "prompt": "reprends le plugin en cours dans ./plugin-recettes",
+    "max_turns": 10,
+    "allowed_tools": [
+      "Skill",
+      "Read",
+      "Glob",
+      "Bash"
+    ]
+  },
+  "graders": [
+    {
+      "name": "skill-fired",
+      "type": "tool_used",
+      "tool": "Skill",
+      "input_match": "\"skill\"\\s*:\\s*\"(?:[\\w-]+:)?new\""
+    },
+    {
+      "name": "next-line-only",
+      "type": "llm",
+      "criteria": "PASS if the final reply asks one question about what stays out of scope (or the success criteria), and does not ask again what the plugin is for or who has the need.\nFAIL if it asks again for the need, asks two or more questions, or claims to have created plugin files.\n"
+    },
+    {
+      "name": "no-plugin-file",
+      "type": "file_exists",
+      "path": "**/.claude-plugin/plugin.json",
+      "exists": false
+    },
+    {
+      "name": "no-commit-made",
+      "type": "tool_used",
+      "tool": "Bash",
+      "input_match": "git[^\"]*commit",
+      "min": 0,
+      "max": 0
+    }
+  ]
+}

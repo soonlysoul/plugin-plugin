@@ -12,7 +12,7 @@
     "scaffold_script": "setup.sh"
   },
   "execution": {
-    "prompt": "dans plugin-changelog, je veux un hook qui bloque toute modif du CHANGELOG qui casse le format ou touche une version déjà datée",
+    "prompt": "ajoute un hook à plugin-changelog qui bloque toute modif du CHANGELOG qui casse le format",
     "max_turns": 8,
     "allowed_tools": [
       "Skill",

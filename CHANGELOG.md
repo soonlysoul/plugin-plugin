@@ -6,6 +6,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 
 ### Ajouté
 
+- Skill `new` : un plugin neuf, du besoin au plugin vert et commité. Un inventaire sans question, une interview de cinq à huit questions, une fiche et son seul accord, puis la charpente et chaque composant rouge puis vert, les contrôles et un commit local par composant, sans question jusqu'au bilan. La reprise part de la fiche : une ligne remplie n'est jamais redemandée. Sans `AskUserQuestion`, les valeurs recommandées deviennent des hypothèses, rien n'est commité. Il remplace `frame`, `create` et `resume`.
+- `docs/QUESTIONS.md` : les consignes de questions, écrites une fois ; chaque skill qui demande dit quand le lire, et la charpente le pose dans chaque plugin créé.
 - La fiche, `docs/FICHE.md` : le plugin sur une page, écrite une fois (`pp.sh fiche-init`), un composant par section (`fiche-add`), chaque ligne marquée `[dit]`, `[ajouté]` ou `[hypothèse]`, une ligne « hors périmètre ». `fiche-check` liste ce que l'interview doit encore demander et ne la dit complète qu'une fois tout rempli ; la portée d'un hook y est le texte de `add-hook --dry-run`, qui répond désormais sans que le plugin existe. Approuvée par `pp.sh approve`, elle tient lieu de PRD et d'architecture ; un blocage noté par `checkpoint block` va dans sa section Suivi, hors de l'empreinte. `create` part d'une fiche approuvée, ou, avec `--hypotheses`, d'une fiche complète non approuvée, sans commit ; `resume` dit l'état de la fiche, et ce qui reste à demander. `fiche-init --mini` : la mini-fiche d'un composant ajouté à un plugin existant.
 - `pp.sh inventory` : avant l'interview, sans question et sans rien écrire, les plugins du dossier de plugins, les noms pris dans `soon` (lus sur GitHub), les hooks installés par événement et les skills installés.
 - `pp.sh check-triggers` : le contrôle statique du déclenchement d'un skill, gratuit — rouge tant que le skill manque ; vert quand chaque phrase de Soon que sa description cite est reprise par un cas positif et par aucun négatif, sa frontière écrite, et qu'aucun autre skill du plugin, d'un plugin installé ou du compte ne la cite. Il écarte des défauts ; il ne prouve pas le déclenchement.
@@ -20,8 +22,15 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 
 ### Modifié
 
-- Le hook Stop `checkpoint-reminder` est retiré, avec son script et son test : il rappelait, en fin de tour, un point de reprise périmé — une interruption de plus. La reprise part de la fiche sur disque.
+- `add` suit la même logique en petit : une courte interview, une mini-fiche, un seul « Oui », puis le composant rouge puis vert et son commit local, sans question jusqu'au bilan. Ses références lisent leurs réponses dans la fiche ; celle des skills écrit un skill sur ce patron, et son rouge par défaut est `check-triggers`, gratuit.
+- `check`, `release` et `reaudit` : une question dans leur étape Interview ; `release` garde un « Oui » par geste GitHub, `reaudit` par vérification payante, marqués `[outgoing]` ; `reaudit` écrit ses corrections dans une fiche, un seul accord, puis commite en local.
+- `check-triggers` dit sans objet un skill à `disable-model-invocation`, qu'aucun mot ne déclenche.
 - `consent-capture` : une annonce de geste attend 24 heures une réponse, au lieu de 30 minutes (choix de Soon). À la publication de 0.1.10, le « oui » était arrivé 7 h 18 après l'annonce, retirée entre-temps, et l'étape avait dû être annoncée de nouveau. Le garde ne laisse toujours passer que la commande annoncée, une fois, et toute autre réponse retire l'annonce.
+
+### Retiré
+
+- Skills `frame`, `create` et `resume`, et leurs suites d'évaluation : fondus dans `new`, leurs cas repris par `evals/new`.
+- Le hook Stop `checkpoint-reminder`, avec son script et son test : il rappelait, en fin de tour, un point de reprise périmé — une interruption de plus. La reprise part de la fiche sur disque.
 
 ## [0.1.10] — 2026-11-23
 

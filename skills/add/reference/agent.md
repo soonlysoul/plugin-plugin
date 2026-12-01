@@ -4,7 +4,7 @@ Steps for the checkpoint: `Tâche et outils|Rouge|Agent|Description et corps|Ver
 
 ## 1. The task and the tools
 
-Ask, one question at a time: the one bounded task the agent does for the main session, and what it reports; the tools it needs, one by one, from `Read`, `Grep`, `Glob`, `Bash`, `Write`, `Edit`, `NotebookEdit`, `WebFetch`, `WebSearch`, `TodoWrite`, `Skill`, `Monitor` — never `Agent`; the model (`sonnet`, `opus`, `haiku`, `fable`, `inherit`); for a writing agent, the folders it writes in; for an agent with `Bash` or `Monitor`, the exact commands it may run. A reviewer — a name holding `review` — never gets `Write` nor `Edit`.
+Read them in the fiche, where the interview settled them: the one bounded task the agent does for the main session, and what it reports; the tools it needs, one by one, from `Read`, `Grep`, `Glob`, `Bash`, `Write`, `Edit`, `NotebookEdit`, `WebFetch`, `WebSearch`, `TodoWrite`, `Skill`, `Monitor` — never `Agent`; the model (`sonnet`, `opus`, `haiku`, `fable`, `inherit`); for a writing agent, the folders it writes in; for an agent with `Bash` or `Monitor`, the exact commands it may run. A reviewer — a name holding `review` — never gets `Write` nor `Edit`.
 
 ## 2. Red
 
