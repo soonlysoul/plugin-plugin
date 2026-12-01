@@ -2,7 +2,7 @@
 
 2026-10-19 · Soon
 
-**Statut : APPROUVÉ** le 2026-10-26 (« oui »).
+**Statut : APPROUVÉ** le 2026-12-01 (« Oui »).
 
 Approuvé le 2026-10-19, après le renommage du plugin, d'abord nommé
 plugin-agent, en plugin-plugin. Approbations antérieures du même jour : « oui »,
@@ -29,6 +29,20 @@ de plugin-github-scout : `add` ajoute un script de `scripts/` avec son test ;
 un script en construction, déclaré avec le composant qui le citera, laisse la
 suite de son plugin verte, et une publication refuse un script que rien
 n'appelle (US-8, US-39).
+
+Amendé le 2026-12-01, à la demande de Soon : « plugin-plugin me demande trop
+d'intervention lors de l'écriture du code d'un nouveau plugin. Aussi je veux
+qu'il optimise la consommation token des plugins créés. » plugin-plugin est
+amélioré sur place, au lieu d'un plugin neuf qui l'aurait remplacé (décision du
+même jour, qui remplace la décision 1 du rapport `recherche-plugin-interview.md`).
+Une seule interview bornée, un seul accord, sur une fiche, puis aucune question
+jusqu'au bilan ; les évaluations payantes deviennent facultatives ; le coût de
+chaque composant produit est mesuré, et réduit seulement sans dégradation
+prouvée (US-1, US-3, US-15, US-34 et critère 5 révisés ; US-40 à US-47,
+critères 11 et 12). Choix de Soon, le même jour : un skill d'entrée unique,
+`new`, qui cadre, crée et ajoute ; un contrôle de forme à l'écriture, retiré
+au-delà de 10 ms par écriture ; une annonce de geste retirée après 24 heures
+sans réponse ; une suite de plugin-plugin en 5 minutes, sans rien retirer.
 
 ## Problème
 
@@ -61,10 +75,11 @@ plugin-plugin permet à Soon de :
 
 - **s'appuyer sur un modèle propre**, écrit dans plugin-plugin, chaque règle
   avec sa raison, qui ne dépend d'aucun plugin existant ;
-- **cadrer** un plugin : décrire le besoin, être interrogé une question à la
-  fois, approuver le cadrage et l'architecture avant toute écriture ;
-- **créer** un plugin dédié, nommé `plugin-<domaine>`, dans son propre dépôt,
-  qui passe la validation stricte et sa propre suite de tests dès sa création ;
+- **cadrer et créer** un plugin d'un seul geste : décrire le besoin, répondre
+  à une seule interview bornée, approuver une fiche, puis recevoir sans autre
+  question un plugin dédié, nommé `plugin-<domaine>`, dans son propre dépôt,
+  qui passe la validation stricte et sa propre suite de tests, chaque
+  composant vu rouge puis vert et commité en local ;
 - **ajouter un composant** — skill, agent, hook, déclaration d'un serveur MCP
   existant, script de `scripts/` — en voyant son test échouer avant qu'il
   passe ; pour un skill, ce test est un cas d'évaluation comparé à une
@@ -77,7 +92,8 @@ plugin-plugin permet à Soon de :
   dépôt GitHub et celles de la marketplace, tenir le README du plugin à la
   version publiée — chaque geste après un accord explicite — et, au besoin,
   monter le plugin en sous-module dans un dépôt hôte ;
-- **connaître le coût en contexte** de chaque composant avant de publier ;
+- **connaître et réduire le coût en contexte** de chaque composant, mesuré à
+  chaque génération, sans dégrader son comportement ;
 - **ré-auditer** : savoir quels faits revérifier, et quels formats ont changé,
   depuis la dernière mise à jour de la plateforme ;
 - **reprendre** un travail interrompu depuis ce qui est sur disque.
@@ -98,14 +114,20 @@ condition qu'elle soit motivée et révisable.
 ### Cadrage
 
 - **US-1** — En tant que Soon, je veux décrire un besoin de plugin et être
-  interrogé une question à la fois, avec une recommandation motivée, afin
-  d'obtenir un cadrage sans trou.
+  interrogé une question à la fois, avec une recommandation motivée, dans une
+  seule interview au début — cinq à huit questions, une alerte à dix, aucune
+  sur un fait que Claude peut lire seul —, afin d'obtenir une fiche sans trou.
+  (Révisée le 2026-12-01.)
 - **US-2** — En tant que Soon, je veux pouvoir déléguer une décision et recevoir
   le choix retenu avec sa raison, afin d'avancer sans perdre la trace de ce qui a
   été tranché à ma place.
-- **US-3** — En tant que Soon, je veux approuver explicitement le cadrage et
-  l'architecture avant que le moindre fichier du plugin soit écrit, afin que rien
-  ne soit approuvé implicitement.
+- **US-3** — En tant que Soon, je veux approuver explicitement, par un seul
+  accord, la fiche du plugin — ce que j'ai dit, ce que Claude a ajouté et les
+  hypothèses séparés ; le nom, les composants et leurs paramètres,
+  l'avertissement de portée de chaque hook, le hors-périmètre, les critères, le
+  choix des évaluations payantes et les commits prévus — avant que le moindre
+  fichier du plugin soit écrit, afin que rien ne soit approuvé implicitement.
+  PRD et architecture complets s'écrivent sur demande. (Révisée le 2026-12-01.)
 - **US-4** — En tant que Soon, je veux qu'un document approuvé repasse en revue
   dès qu'il est modifié, afin de savoir à tout moment ce qui est validé.
 
@@ -143,9 +165,33 @@ condition qu'elle soit motivée et révisable.
   insu.
 - **US-14** — En tant que Soon, je veux que chaque hook produit soit testé avec
   des entrées simulées, sans session, afin de le prouver sans consommer de quota.
-- **US-15** — En tant que Soon, je veux être averti qu'un hook s'appliquera à
-  toutes mes sessions une fois le plugin installé pour mon compte, afin de
-  décider en connaissance de cause.
+- **US-15** — En tant que Soon, je veux être averti, dans la fiche, qu'un hook
+  s'appliquera à toutes mes sessions une fois le plugin installé pour mon
+  compte, afin de décider en connaissance de cause. (Révisée le 2026-12-01.)
+- **US-40** — En tant que Soon, je veux qu'après mon accord sur la fiche
+  plugin-plugin crée la charpente, puis chaque composant dans l'ordre de la
+  fiche, rouge puis vert, lance les contrôles et fasse un commit local par
+  composant, sans jamais pousser, et sans me poser aucune question jusqu'au
+  bilan, afin de ne pas être interrompu pendant l'écriture du code.
+- **US-41** — En tant que Soon, je veux qu'un blocage — la même commande en
+  échec deux fois, un prérequis absent — arrête la chaîne, soit noté dans la
+  fiche et remonte au bilan, comme une question ouverte rendue par un
+  sous-agent, afin de tout trouver au même endroit en revenant.
+- **US-42** — En tant que Soon, je veux un bilan qui donne ce qui est fait, les
+  sorties rouge puis vert avec leur commande et leur code de sortie, les
+  commits et le coût par composant, les hypothèses prises, les évaluations
+  lancées ou seulement écrites, les blocages et l'étape suivante, afin de
+  relire le travail en une fois.
+- **US-43** — En tant que Soon, je veux que, sans `AskUserQuestion` — un
+  sous-agent, `claude -p` —, plugin-plugin prenne les valeurs recommandées, les
+  note comme hypothèses, génère et ne commite rien, afin qu'un lancement sans
+  personne pour répondre laisse un travail à relire plutôt qu'un arrêt.
+- **US-44** — En tant que Soon, je veux que le déclenchement d'un skill soit
+  contrôlé par défaut sans coût — mes phrases dans sa description et dans ses
+  cas, la frontière écrite, aucun skill installé déclenché par les mêmes
+  mots —, et que les évaluations payantes ne se lancent que si je les choisis
+  dans la fiche, dont l'accord couvre alors leurs passages sous le plafond
+  annoncé, afin de ne payer que ce que j'ai décidé.
 - **US-16** — En tant que Soon, je veux qu'une demande de composant hors
   périmètre soit refusée avec la raison et le déclencheur qui la rouvrirait, afin
   de ne pas grossir un plugin sans besoin.
@@ -168,6 +214,24 @@ condition qu'elle soit motivée et révisable.
   de tests, sans jamais modifier l'original, afin de l'amener au modèle sans
   risque.
 
+### Plugins produits
+
+- **US-45** — En tant que Soon, je veux que les skills des plugins produits
+  suivent le même parcours — interview au début, un accord sur leur fiche, puis
+  aucune question jusqu'au bilan, sauf un geste qui sort du poste, une dépense
+  absente de la fiche ou un geste destructif —, et que le contrôle de
+  conformité relève un skill qui s'en écarte, afin que mes plugins ne me
+  sollicitent pas plus que plugin-plugin.
+- **US-46** — En tant que Soon, je veux connaître le coût de chaque composant
+  produit — sa description, présente en permanence, et son corps, chargé à
+  l'appel — à chaque génération, avec une alerte au-delà de son budget, et
+  recevoir des coupes précises qui ne sont gardées que si le comportement est
+  prouvé inchangé, afin d'alléger mes sessions sans rien perdre.
+- **US-47** — En tant que Soon, je veux que la forme d'un artefact écrit dans un
+  plugin — JSON, en-tête, champs requis — soit contrôlée dès son écriture, que
+  Claude corrige seul ce qui est refusé, et que ce contrôle reste inerte et
+  léger ailleurs, afin de ne pas découvrir un défaut de forme à la fin.
+
 ### Modèle
 
 - **US-38** — En tant que Soon, je veux que le modèle soit écrit dans
@@ -179,7 +243,10 @@ condition qu'elle soit motivée et révisable.
 
 - **US-20** — En tant que Soon, je veux que chaque geste vers GitHub — création
   de dépôt, push, PR — soit annoncé avec sa commande exacte et exécuté seulement
-  après mon oui, afin de garder la main sur tout ce qui sort du poste.
+  après mon oui, qu'une annonce attende ce oui 24 heures, et que le garde ne
+  juge que les commandes réellement exécutées, jamais un texte qui les cite,
+  afin de garder la main sur tout ce qui sort du poste sans être redemandé
+  pour rien. (Révisée le 2026-12-01.)
 - **US-21** — En tant que Soon, je veux que l'ajout d'un nouveau plugin à la
   marketplace passe par une PR que je fusionne moi-même, afin qu'une relecture
   ait réellement lieu.
@@ -236,8 +303,10 @@ condition qu'elle soit motivée et révisable.
 ### Reprise
 
 - **US-34** — En tant que Soon, je veux reprendre un travail interrompu depuis ce
-  qui est sur disque, avec un résumé avant toute action, afin de continuer après
-  une limite d'usage ou une coupure de session.
+  qui est sur disque — la fiche et le point de reprise —, sans qu'une question
+  déjà répondue soit reposée, et, la fiche approuvée, sans autre question jusqu'au
+  bilan, afin de continuer après une limite d'usage ou une coupure de session.
+  (Révisée le 2026-12-01.)
 
 ## Critères de succès
 
@@ -257,8 +326,10 @@ condition qu'elle soit motivée et révisable.
 4. Chaque composant ajouté laisse la sortie enregistrée de son test en échec,
    puis du même test qui passe.
 5. La suite d'évaluation de chaque skill compte au moins un cas qui doit le
-   déclencher et un qui ne le doit pas, trois exécutions par cas, et un écart
-   positif avec l'exécution sans le plugin.
+   déclencher et un qui ne le doit pas, trois exécutions par cas ; son
+   contrôle statique de déclenchement est vert ; lancée, sur la demande de
+   Soon, elle montre un écart positif avec l'exécution sans le plugin.
+   (Révisé le 2026-12-01.)
 6. Aucune création de dépôt, aucun push, aucune PR sans un accord explicite
    enregistré ; la marketplace `soon` ne change que par une PR fusionnée par
    Soon.
@@ -274,6 +345,17 @@ condition qu'elle soit motivée et révisable.
     README de la marketplace `soon` sont la description de son `plugin.json` ;
     après une publication, sa marketplace locale aussi, et son README porte la
     version publiée et nomme chacun de ses composants.
+11. Un plugin d'un skill et d'un hook se construit, du lancement au bilan, en
+    9 interventions de Soon au plus — chaque question posée et chaque accord
+    demandé, la commande de lancement et la publication non comptées —, et
+    aucune entre l'accord sur la fiche et le bilan (environ 23 avec
+    plugin-plugin 0.1.10).
+12. Le coût de chaque composant produit est mesuré à chaque génération, avec
+    une alerte au-delà de son budget ; une coupe n'est gardée que si la suite et
+    les contrôles de déclenchement restent verts, et, pour une description,
+    qu'une évaluation réelle la prouve, sinon le texte d'origine reste. Le coût
+    permanent de plugin-plugin reste sous 1 000 tokens et n'augmente pas
+    (907 le 2026-12-01).
 
 ## Hors périmètre
 
@@ -316,21 +398,32 @@ condition qu'elle soit motivée et révisable.
   ajouté, majeure pour un changement qui casse l'existant.
 - **Accord** : chaque geste vers GitHub s'affiche avec sa commande exacte ; seul
   un « oui » explicite vaut accord, toute autre réponse ou l'absence de réponse
-  vaut refus.
+  vaut refus ; une annonce restée 24 heures sans réponse est retirée. La
+  création d'un plugin ou d'un composant se valide par un seul accord, sur sa
+  fiche ; seuls un geste qui sort du poste, une dépense absente de la fiche ou
+  un geste destructif demandent un « oui » à part. Un commit local se fait
+  d'office, après la suite verte.
 - **Résultat de chaque étape** : réussi, échoué, bloqué ou non exécuté, avec la
   commande lancée et son code de sortie. Rien n'est annoncé terminé sans la
   sortie des tests.
 - **Statut des documents** : brouillon, revue, approuvé ; toute modification d'un
   document approuvé le repasse en revue.
-- **Évaluations** : avant chaque lancement s'affichent le nombre de sessions, le
-  coût estimé, le plafond et le compte qui paie. Plafond par défaut : 3 USD par
-  passage, modifiable avant chaque lancement. Le rapport reste sur le poste.
+- **Évaluations** : facultatives, « non » recommandé dans la fiche. Par défaut,
+  un contrôle statique de déclenchement, qui écarte des défauts sans prouver le
+  déclenchement ; la suite d'évaluation est écrite et vérifiée sans être lancée.
+  Choisies, la fiche donne le nombre de sessions, le coût estimé, le plafond et
+  le compte qui paie, et son accord couvre les passages rouge et vert sous ce
+  plafond. Plafond par défaut : 3 USD par passage. Le rapport reste sur le
+  poste.
 - **Coût en contexte** : affiché par composant ; alerte au-delà de 1 000 tokens
-  permanents par plugin.
+  permanents par plugin, de 150 tokens permanents ou 5 000 à l'appel par
+  composant. Une coupe se prouve avant d'être gardée.
 - **Plugin hors modèle** : liste de ses écarts au modèle, aucune modification.
 - **Ré-audit sans changement** : « rien à revérifier depuis la version X ».
-- **Reprise** : un résumé de dix lignes au plus, puis attente de l'accord avant
-  toute action.
+- **Reprise** : depuis la fiche et le point de reprise ; une question répondue
+  n'est jamais reposée. Fiche approuvée, la chaîne reprend à l'étape suivante
+  sans question ; une incohérence — autre branche, fichiers non commités hors de
+  la chaîne — l'arrête et remonte au bilan.
 - **Échec d'un geste GitHub** : il nomme le geste échoué, ce qui est déjà fait,
   et la commande qui reprend.
 - **Descriptions** : celle du `plugin.json` fait foi, recopiée telle quelle, dans

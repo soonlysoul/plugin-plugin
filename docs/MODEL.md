@@ -2,7 +2,7 @@
 
 2026-10-23 · Soon
 
-**Statut : APPROUVÉ** le 2026-11-01 (« Oui »).
+**Statut : APPROUVÉ** le 2026-12-01 (« Oui »).
 
 Ce document est la seule source du modèle de plugin de plugin-plugin (décision i du plan,
 US-38). `check` en vérifie les règles, `create` et `rebuild` en produisent la charpente, `add` y
@@ -27,6 +27,17 @@ plugin-plugin 0.1.4 (R7).
 Amendé le 2026-11-01, à la demande de Soon : un skill pose ses choix et ses accords par
 `AskUserQuestion` quand l'outil est offert, la recommandation en tête pour un choix, « Non » en
 tête pour un accord ; en texte sinon (R10). Mesures de Claude Code 2.1.316, sonde de la phase 25.
+
+Amendé le 2026-12-01, à la demande de Soon (« moins d'interventions, des plugins produits plus
+économes ») : un skill pose toutes ses questions dans une interview au début, obtient au plus un
+accord, sur sa fiche, puis travaille sans question jusqu'à son bilan ; un « Oui » à part ne vaut
+que pour un geste qui sort du poste, une dépense absente de la fiche ou un geste destructif, et
+sa ligne porte la marque `[outgoing]` ; sans `AskUserQuestion`, il prend les valeurs
+recommandées comme hypothèses, génère et ne commite rien (R10). La fiche approuvée tient lieu
+d'architecture (R5). Un hook PostToolUse signale par exit 2 un défaut de ce que Claude vient
+d'écrire (R7). Chaque composant a un budget de coût (R16), et la description d'un skill ajouté
+dit son cas d'usage, ses phrases de déclenchement et sa frontière, sans résumer son déroulé
+(R18). Mesures de Claude Code 2.1.333.
 
 ## Règles
 
@@ -78,14 +89,15 @@ même nom que le manifeste, sans `version`.
 ### R5 — Les fichiers de la racine
 
 Une LICENSE MIT au nom de Soon, un README, un CHANGELOG en français (Keep a Changelog) qui a une
-entrée pour la version du manifeste, un PROGRESS, un ARCHITECTURE (à la racine ou dans `docs/`),
-`docs/INSTALLATION.md`, `docs/USER_GUIDE.md`, `docs/SECURITY.md`, `docs/TROUBLESHOOTING.md`, un
+entrée pour la version du manifeste, un PROGRESS, un ARCHITECTURE (à la racine ou dans `docs/`)
+ou, à sa place, la fiche approuvée `docs/FICHE.md`, `docs/INSTALLATION.md`, `docs/USER_GUIDE.md`, `docs/SECURITY.md`, `docs/TROUBLESHOOTING.md`, un
 `.gitignore` ; aucun CLAUDE.md.
 
 - **Contrôle** : `[racine]`
 - **Raison** : un plugin se mène sur plusieurs sessions et se publie par versions ; son état, ses
-  décisions et son journal vivent dans son dépôt (convention de Soon). Un CLAUDE.md à la racine
-  d'un plugin n'est pas chargé, et fait avertir.
+  décisions et son journal vivent dans son dépôt (convention de Soon). La fiche approuvée porte
+  le nom, les composants et leurs paramètres : elle tient lieu d'architecture, qui ne s'écrit
+  que sur demande. Un CLAUDE.md à la racine d'un plugin n'est pas chargé, et fait avertir.
 - **Faits** : `plugin-root-claude-md`
 
 ### R6 — L'arborescence
@@ -109,7 +121,9 @@ exec : `"type": "command"`, `"command": "bash"`, le script seul dans `args`, cit
 `onFailure: block` : il teste d'abord son contexte, avec les seuls builtins de bash, et hors de
 lui sort en 0, même sur une erreur (R8) ; dans son contexte, il bloque par exit 2, sur sa règle
 comme sur une erreur interne (jq absent, entrée illisible). Un hook fail-open, en-tête
-`# Fail-open`, a `onFailure: continue` et sort toujours en 0. Sur Stop et SubagentStop,
+`# Fail-open`, a `onFailure: continue` et sort en 0 sur toute erreur ; un PostToolUse qui signale
+à Claude un défaut de ce qu'il vient d'écrire sort en 2, la raison sur stderr, sur ce seul défaut.
+Sur Stop et SubagentStop,
 `onFailure` manque. Chaque script de `hooks/scripts/` existe et est câblé dans `hooks.json`.
 
 - **Contrôle** : `[arborescence des hooks]`, `[forme des hooks]`, `[hooks]` — forme exec,
@@ -123,10 +137,11 @@ comme sur une erreur interne (jq absent, entrée illisible). Un hook fail-open, 
   délai —, donc dans toutes les sessions : le contexte se teste en premier et vite, sans
   dépendre d'aucune commande. Installé pour le compte, un garde qui bloquerait sur une erreur
   hors de son contexte bloquerait toutes les sessions. Le validateur n'inspecte pas les
-  scripts : le contrôle le fait.
+  scripts : le contrôle le fait. En PostToolUse, l'outil a déjà agi : un exit 2 ne bloque rien,
+  Claude lit stderr et corrige seul.
 - **Faits** : `hook-exec-form`, `hook-onfailure-block`, `hook-exit-1-not-blocking`,
   `hook-block-exit-2`, `validator-ignores-hooks`, `hooks-envelope`, `stop-no-matcher`,
-  `hooks-scope-all-sessions`
+  `hooks-scope-all-sessions`, `posttooluse-exit-2-stderr`
 
 ### R8 — La portée des hooks
 
@@ -159,30 +174,54 @@ remplace (R14).
 Un `SKILL.md` par dossier de `skills/`. En-tête strict : une ligne `clé: valeur` par clé, refermé
 par `---`, clés connues, jamais `allowed-tools`, `name` égal au dossier, `description` présente ;
 description et `when_to_use` réunis sous 1 536 caractères. SKILL.md sous 500 lignes, détails dans
-`reference/`, aucun `$0` à `$9` ; un point de reprise s'écrit à chaque étape.
+`reference/`, aucun `$0` à `$9` ; un point de reprise s'écrit à chaque étape. Les consignes clés
+tiennent en tête du SKILL.md.
+
+Un skill qui demande quelque chose suit un parcours. Il lit d'abord ce qu'il peut trouver seul,
+sans question. Il pose ses questions dans une seule étape, au début, dont le titre porte
+« Interview » : seulement celles dont la réponse change le résultat, une par appel, cinq à huit
+pour un artefact simple, une alerte à dix ; le reste devient une proposition de sa fiche. Il
+obtient au plus un accord, sur sa fiche, dans l'étape dont le titre porte « Fiche » : un document
+écrit une fois sur disque, à lignes fixes, qui sépare ce que Soon a dit, ce que Claude a ajouté et
+les hypothèses, et porte une ligne « hors périmètre ». Puis il travaille sans question jusqu'à son
+bilan. Un « Oui » à part ne vaut que pour un geste qui sort du poste, une dépense absente de la
+fiche ou un geste destructif : sa ligne porte la marque `[outgoing]`. Un commit local n'est pas un
+accord : il se fait d'office, après la suite verte, jamais poussé. Un blocage — la même commande
+en échec deux fois, un prérequis absent — arrête le skill et remonte au bilan ; une question
+ouverte rendue par un sous-agent attend le bilan. Soon peut dire « ça suffit, génère » : les
+choix restants deviennent des hypothèses.
 
 Un choix entre des options connues se pose par `AskUserQuestion`, une question par appel : de 2 à
 4 options, la recommandée en tête, son libellé fini par « (Recommandé) », sa raison dans sa
-description. Un accord aussi — approbation, geste, commit, dépense : « Non » puis « Oui », aucune
-option recommandée, `answers` jamais rempli par Claude ; seul « Oui », choisi ou tapé, sans note
-jointe, vaut accord. Une question ouverte se pose en texte. Sans l'outil — un sous-agent,
-`claude -p` sans hôte de permission —, toute question se pose en texte, puis le skill s'arrête ;
-un « oui » tapé vaut le même accord.
+description. Un accord aussi : « Non » puis « Oui », aucune option recommandée, `answers` jamais
+rempli par Claude ; seul « Oui », choisi ou tapé, sans note jointe, vaut accord. Une question
+ouverte se pose en texte. Ces consignes s'écrivent une fois, dans `docs/QUESTIONS.md` du plugin,
+que chaque skill qui demande dit quand lire. Sans l'outil — un sous-agent, `claude -p` sans hôte de
+permission —, le skill prend les valeurs recommandées, les note comme hypothèses, génère et ne
+commite rien.
 
-- **Contrôle** : `[skills]`
+- **Contrôle** : `[skills]` — l'en-tête et la taille ; dans le corps, une ligne qui demande
+  (`AskUserQuestion`, « ask ») hors des étapes Interview et Fiche, ou qui demande un accord
+  (« Oui ») hors de l'étape Fiche, est un écart, sauf si elle porte `[outgoing]`.
 - **Raison** : au-delà de 1 536 caractères, la description est tronquée ; le corps reste en
-  contexte après l'invocation ; `allowed-tools` accorde sans restreindre. `AskUserQuestion` montre
-  les options et la recommandation sans rien à retaper, et rend la réponse structurée ; elle ne
-  passe pas par UserPromptSubmit, et un garde d'accord la lit en PostToolUse. Sur un accord,
-  Claude ne pousse pas : « Non » en tête. Claude peut remplir `answers` lui-même, et un autre hôte
-  que la session interactive peut retenir cette réponse sans rien afficher. Échap ne laisse
-  aucune trace aux hooks : l'absence de réponse n'est pas un accord. Un sous-agent et `-p` sans
-  hôte n'ont pas l'outil.
+  contexte après l'invocation ; `allowed-tools` accorde sans restreindre. Après un résumé
+  automatique de la conversation, seuls les 5 000 premiers tokens d'un skill invoqué sont
+  rattachés : une consigne écrite plus bas peut se perdre dans une longue chaîne. Chaque question
+  posée pendant le travail interrompt Soon : la fiche réunit les décisions avant qu'il commence, et
+  un seul accord la couvre ; ce qui sort du poste ou dépense hors de la fiche garde le sien, et un
+  commit local se défait. `AskUserQuestion` montre les options et la recommandation sans rien à
+  retaper, et rend la réponse structurée ; elle ne passe pas par UserPromptSubmit, et un garde
+  d'accord la lit en PostToolUse. Sur un accord, Claude ne pousse pas : « Non » en tête. Claude
+  peut remplir `answers` lui-même, et un autre hôte que la session interactive peut retenir cette
+  réponse sans rien afficher. Échap ne laisse aucune trace aux hooks : l'absence de réponse n'est
+  pas un accord. Un sous-agent et `-p` sans hôte n'ont pas l'outil, ni personne pour répondre :
+  s'arrêter laisserait tout à faire, ne rien commiter laisse tout à relire.
 - **Faits** : `skill-fields`, `skill-description-limit-1536`, `skill-body-stays-in-context`,
-  `skill-allowed-tools-grants`, `argument-hint-yaml-list`, `askuserquestion-headless`,
-  `subagent-no-askuserquestion`, `askuserquestion-interactive`, `askuserquestion-limits`,
-  `askuserquestion-answer-no-userpromptsubmit`, `askuserquestion-posttooluse-answers`,
-  `askuserquestion-escape-no-hook`, `askuserquestion-claude-prefill`
+  `skill-compaction-reattach-5000`, `skill-allowed-tools-grants`, `argument-hint-yaml-list`,
+  `askuserquestion-headless`, `subagent-no-askuserquestion`, `askuserquestion-interactive`,
+  `askuserquestion-limits`, `askuserquestion-answer-no-userpromptsubmit`,
+  `askuserquestion-posttooluse-answers`, `askuserquestion-escape-no-hook`,
+  `askuserquestion-claude-prefill`
 
 ### R11 — Les agents
 
@@ -269,13 +308,25 @@ clair — clé privée, jetons GitHub, Anthropic, OpenAI, AWS ou Slack.
 ### R16 — Le coût en contexte
 
 Moins de 1 000 tokens permanents, mesurés par `claude plugin details`. Au-delà, la suite de
-plugin-plugin échoue, celle d'un plugin produit alerte.
+plugin-plugin échoue, celle d'un plugin produit alerte. Chaque composant a son budget : 150 tokens
+permanents, sa description, et 5 000 à l'appel, son corps ; `pp.sh cost` le mesure à chaque
+génération et alerte au-delà. Une coupe proposée par `pp.sh economy` n'est gardée que si la suite
+et les contrôles de déclenchement restent verts ; une coupe de description, qui peut changer le
+déclenchement, seulement si une évaluation réelle, lancée sur la demande de Soon, la prouve.
+Sinon le texte d'origine reste.
 
-- **Contrôle** : `tests/run-all.sh`, étape « coût en contexte permanent ».
+- **Contrôle** : `tests/run-all.sh`, étape « coût en contexte permanent » ; `pp.sh cost`, une
+  alerte par composant au-delà de son budget.
 - **Raison** : chaque description de skill et d'agent est en contexte dans toutes les sessions ;
-  les hooks ne coûtent rien.
+  les hooks ne coûtent rien. Un corps au-delà de 5 000 tokens n'est pas rattaché en entier après un
+  résumé automatique. `plugin details` compte aussi la description d'un skill à
+  `disable-model-invocation: true`, qu'une session ne charge pas : la mesure est une majoration,
+  gardée telle quelle. Réduire sans prouver qu'on ne dégrade rien, c'est échanger un coût contre
+  un risque que Soon n'a pas choisi.
 - **Faits** : `plugin-details-cost`, `plugin-details-per-component`,
-  `skill-description-always-loaded`, `plugin-details-hooks-free`
+  `skill-description-always-loaded`, `plugin-details-hooks-free`,
+  `plugin-details-ignores-disable-model-invocation`, `skill-disable-model-invocation-not-in-context`,
+  `skill-compaction-reattach-5000`
 
 ### R17 — Les langues
 
@@ -287,16 +338,24 @@ plugin ; messages et documents en français.
 
 ### R18 — Le style des composants ajoutés
 
-Un skill que plugin-plugin ajoute porte `argument-hint` et `when_to_use`, et une description
-« <ce que fait le skill>. Use when … ; not for … » qui cite quelques phrases de déclenchement en
-français. Un agent ajouté est décrit « Use this agent when … ; not for … », en 200 à 1 000
-caractères, et son corps a les sections `## Responsibilities`, `## Approach` et
-`## Output format`.
+Un skill que plugin-plugin ajoute porte `argument-hint` et `when_to_use`, et une description qui
+dit d'abord son cas d'usage, puis « Use when … » avec quelques phrases de déclenchement citées en
+français — celles que Soon a données, mot pour mot, que reprennent les cas positifs de son
+évaluation —, et « not for … », sa frontière avec le skill voisin ; elle ne résume pas son
+déroulé, et tient sous 500 caractères quand c'est possible. Un agent ajouté est décrit « Use this
+agent when … ; not for … », en 200 à 1 000 caractères, et son corps a les sections
+`## Responsibilities`, `## Approach` et `## Output format`.
 
 - **Contrôle** : `tests/headers.sh` (`skill_style_errors`, `agent_style_errors`), dans le test du
-  composant ; jamais imposé au contenu d'un plugin que plugin-plugin n'a pas écrit.
+  composant ; `pp.sh check-triggers`, le contrôle statique de déclenchement — le skill présent,
+  chaque phrase citée reprise par un cas positif et par aucun négatif, aucune dans la
+  description d'un autre skill du plugin ou d'un plugin installé, la frontière écrite ; jamais
+  imposé au contenu d'un plugin que plugin-plugin n'a pas écrit.
 - **Raison** : une description qui dit quand se déclencher et quand ne pas le faire se prouve par
   un cas positif et un cas négatif d'évaluation ; elle est en contexte dans toutes les sessions.
+  Une description qui résume le déroulé est suivie au lieu du skill, et des déclencheurs écrits
+  seulement dans le corps ne sont lus qu'après le déclenchement. Le contrôle statique écarte des
+  défauts connus sans prouver le déclenchement : seule une évaluation réelle le prouve.
 - **Faits** : `skill-description-always-loaded`, `skill-command-name`
 
 ## Exclusions

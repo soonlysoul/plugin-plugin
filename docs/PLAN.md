@@ -4,7 +4,7 @@
 > plugin-flutter v0.1.2 jusqu'au 2026-10-23 · Design : sans objet, aucune interface.
 > Mesures de référence : Claude Code 2.1.296, 2026-10-19.
 
-**Statut : APPROUVÉ** le 2026-10-26 (« oui »).
+**Statut : APPROUVÉ** le 2026-12-01 (« Oui »).
 
 Approuvé le 2026-10-19, par Soon (« oui juste change le nom par plugin-plugin »), renommage
 compris. Toute modification d'un document approuvé le repasse en revue.
@@ -16,6 +16,9 @@ phase 19.
 
 Amendé le 2026-10-26, avec le PRD (US-8, US-39) et `docs/MODEL.md` (R6, R7, R9, R12, R14) :
 décision a, phase 22.
+
+Amendé le 2026-12-01, avec le PRD (US-1, US-3, US-15, US-20, US-34, US-40 à US-47, critères 5,
+11 et 12) et `docs/MODEL.md` (R5, R7, R10, R16, R18) : décision j, phase 28.
 
 Errata de la clôture (phase 16, 2026-10-20), corrigés en une fois dans le texte :
 
@@ -99,7 +102,8 @@ Valables pour toutes les phases. Une phase s'y réfère ; aucune ne les rouvre.
   publication — donc sans coût. Vérifié libre ce jour-là : `soonlysoul/plugin-plugin` absent de
   GitHub, absent de la marketplace `soon`.
 - **Sept skills**, invoqués par `/plugin-plugin:<skill>` : `frame` (cadrage), `create`,
-  `resume`, `add`, `check` (conformité), `release`, `reaudit`. Aucun agent en v0.1.
+  `resume`, `add`, `check` (conformité), `release`, `reaudit`. Aucun agent en v0.1. Depuis la
+  phase 28, cinq : `new` remplace `frame`, `create` et `resume` (décision j).
 - `release` et `reaudit` ne se lancent que sur demande explicite (`disable-model-invocation`),
   pour tenir le budget.
 - **Budget** : moins de 1 000 tokens permanents, mesuré par `claude plugin details` dans la suite
@@ -215,6 +219,20 @@ Valables pour toutes les phases. Une phase s'y réfère ; aucune ne les rouvre.
   résultat a été publié en phase 17. Les décisions d et e valent désormais pour un plugin
   d'essai. Les sources de la base de faits gardent leur provenance, qui est un historique ;
   seule une façon de revérifier qui exige un autre plugin change.
+
+- **Décision j** (2026-12-01, Soon) : plugin-plugin est amélioré sur place, au lieu d'un plugin
+  neuf qui l'aurait remplacé ; elle remplace la décision 1 du rapport
+  `recherche-plugin-interview.md`, dont les passages qui supposent un plugin neuf — zone de
+  préparation, installation hors plugin, plan de sa section 5 — ne s'appliquent plus. Un skill
+  d'entrée, `new`, fond `frame`, `create` et `resume` : inventaire sans question, une interview
+  bornée, une fiche `docs/FICHE.md` qui tient lieu de PRD et d'architecture, écrits seulement sur
+  demande, un seul accord, puis aucune question jusqu'au bilan ; commits locaux d'office, jamais
+  de push ; seuls les gestes GitHub gardent un « oui » chacun. Les évaluations payantes se
+  choisissent dans la fiche ; par défaut, un contrôle statique de déclenchement. Le hook Stop
+  `checkpoint-reminder` est retiré ; un hook `artifact-check` contrôle la forme à l'écriture,
+  retiré si sa médiane hors artefact dépasse 10 ms. Une annonce de geste attend 24 heures. Les
+  copies faussées vivent hors du dossier du plugin. La suite tient en 5 minutes sans rien
+  retirer.
 
 ### Écarté, et ce qui le rouvrirait
 
@@ -938,3 +956,104 @@ dans `build/mutants/p22/`.
 ### Bloquée par
 
 Rien.
+
+## Phase 28 : Moins d'interventions, des plugins produits économes
+
+**User stories** : US-1, US-3, US-15, US-20, US-34, US-40 à US-47. **Critères de succès** : 4, 5,
+9, 11, 12.
+
+Les phases 23 à 27, des corrections demandées par Soon hors plan, sont consignées dans
+PROGRESS.md.
+
+### Ce qu'on livre
+
+Un skill d'entrée, `new`, mène un plugin neuf du besoin au bilan : un inventaire sans question,
+une interview bornée, une fiche sur disque, un seul accord, puis la charpente et chaque composant
+rouge puis vert, les contrôles et un commit local par composant, sans question jusqu'au bilan.
+`frame`, `create` et `resume` y sont fondus et retirés ; `add` suit la même logique en petit, pour
+un composant dans un plugin existant. Le déclenchement d'un skill se contrôle par défaut sans
+coût ; les évaluations payantes se choisissent dans la fiche. Le coût de chaque composant est
+mesuré à chaque génération, et une passe d'économie propose des coupes sans en appliquer
+aucune. R10 amendé, contrôlé par `check`, s'applique aux plugins produits. Avant tout cela, les
+évaluations sont gardées : elles comptent les cas comme le CLI, refusent un dossier qui porte des
+copies de cas, s'arrêtent au premier avertissement, et un droit d'outil ne touche que les cas qui
+le déclarent. Les copies faussées sortent du dossier du plugin.
+
+### Critères d'acceptation
+
+Évaluations gardées, avant tout changement de comportement :
+
+- [ ] `eval-plan` compte les cas comme `claude plugin eval` : chaque `case.yaml` du dossier du
+      plugin dont le nom suit `<skill>-*` ; un cas hors de `evals/<skill>/`, ou deux cas du même
+      nom, sont refusés, nommés, et rien n'est annoncé.
+- [ ] `eval-run` refuse ce dossier sans rien lancer, et s'arrête au premier avertissement
+      « cases share the name », lu pendant le passage : exit 2, passage non compté.
+- [ ] `--allow-tools` ne touche que les cas qui déclarent l'outil : un passage par jeu d'outils
+      gardés, chacun limité à ses cas ; l'annonce et le verdict les réunissent.
+- [ ] Les copies faussées vivent hors du dossier du plugin ; `build/mutants/` en est sorti, et
+      aucun `case.yaml` ne reste hors de `evals/`.
+
+Le parcours :
+
+- [ ] `pp.sh inventory` dit, sans question : les plugins d'un dossier de plugins, les noms pris
+      dans `soon` (lus sur GitHub), les hooks installés par événement, les skills installés.
+- [ ] `pp.sh fiche-init`, `fiche-add` et `fiche-check` : une fiche `docs/FICHE.md` à lignes
+      fixes, chaque ligne marquée `[dit]`, `[ajouté]` ou `[hypothèse]`, une ligne « hors
+      périmètre » ; `fiche-check` liste les lignes encore vides — ce que l'interview doit
+      demander — et ne dit `complète` qu'une fois tout rempli ; l'avertissement de portée de
+      chaque hook est le texte de `add-hook --dry-run`, qui répond sans que le plugin existe.
+- [ ] `approve docs/FICHE.md` cite la réponse et prend l'empreinte ; `doc-status-guard` repasse
+      en REVUE une fiche approuvée puis modifiée ; la section `## Suivi`, où `checkpoint block`
+      note un blocage, reste hors de l'empreinte.
+- [ ] `create` accepte un dossier qui ne porte qu'une fiche approuvée, et, avec `--hypotheses`,
+      une fiche complète non approuvée, en le disant ; sans fiche ni cadrage approuvé, il refuse
+      comme avant.
+- [ ] Skill `new` : inventaire, interview, fiche, un accord, chaîne, bilan ; reprise depuis la
+      fiche et le point de reprise, aucune question reposée ; sans `AskUserQuestion`, hypothèses,
+      génération, aucun commit. Skill `add` : courte interview, mini-fiche, un « Oui », chaîne,
+      bilan. Skills `frame`, `create` et `resume` retirés, leurs suites d'évaluation reprises par
+      celle de `new`.
+- [ ] `pp.sh check-triggers` : rouge sur un skill absent ; vert sur un skill dont chaque phrase
+      citée est reprise par un cas positif et par aucun négatif, qui écrit sa frontière, et dont
+      aucune phrase n'est citée par un autre skill du plugin ou d'un plugin installé.
+- [ ] `pp.sh cost` : par composant, permanent et à l'appel, une alerte au-delà de 150 et de
+      5 000 tokens ; `pp.sh economy` propose des coupes précises et n'en applique aucune.
+- [ ] `docs/QUESTIONS.md` porte une seule fois les consignes de questions ; chaque skill qui
+      demande dit quand le lire ; la charpente le pose dans chaque plugin créé.
+- [ ] R10 contrôlé : `check` et `check-skill` relèvent une question hors de l'interview et un
+      accord hors de la fiche sans `[outgoing]` ; `test_model` lie R10 aux marques du contrôle.
+- [ ] `skills/add/reference/skill.md` (étape 4) écrit un skill sur ce patron, conforme à
+      `check-skill`.
+- [ ] `consent-capture` retire une annonce restée 24 heures sans réponse, plus 30 minutes.
+- [ ] `gesture-guard` ne juge que les commandes exécutées : un texte entre guillemets ou dans un
+      heredoc qui cite un geste ou le journal des accords passe ; `bash -c`, `sh -c`, `eval` et
+      `$(…)` restent jugés ; un geste réel est refusé comme avant.
+- [ ] Le hook Stop `checkpoint-reminder` est retiré, avec son script et son test.
+- [ ] Le hook `artifact-check` (PostToolUse, Edit et Write, fail-open) : sur un artefact d'un
+      plugin — JSON des manifestes, de `hooks.json`, de `.mcp.json` et des cas, en-tête d'un skill
+      ou d'un agent — un défaut de forme sort en 2, la raison sur stderr ; ailleurs, en silence,
+      avec les builtins seuls. Son test mesure la médiane hors artefact : au-delà de 10 ms, il
+      échoue, et le hook est retiré.
+- [ ] Les cinq plugins de Soon — plugin-flutter, plugin-orchestrator, plugin-ts-backend,
+      plugin-motion, plugin-nixos — : `check` lancé, écarts listés, rien écrit (empreintes
+      avant et après).
+
+Clôture :
+
+- [ ] Chaque changement de `pp.sh` et des hooks : son test vu rouge, puis vert ; chaque test
+      nouveau faussé sur une copie hors du dossier du plugin.
+- [ ] `check` à zéro écart sur plugin-plugin ; `bash tests/run-all.sh` vert en moins de
+      5 minutes, sans test retiré, hors ceux des composants retirés.
+- [ ] Coût permanent de plugin-plugin sous 1 000 tokens et au plus 907 (critère 9).
+- [ ] Les suites d'évaluation des skills changés conformes à `check-evals`, non lancées.
+
+### Preuve
+
+`bash tests/run-all.sh`, avec sa durée. Les sorties de chaque test changé, en échec avant le
+changement puis qui passent, dans `build/p28-*` ; les copies faussées et leur relevé. Le critère
+11 se prouve après la phase, par Soon, en session interactive : un plugin d'un skill et d'un
+hook créé du lancement au bilan, ses interventions comptées.
+
+### Bloquée par
+
+Rien. Trois composants retirés : la prochaine publication est une version majeure.
