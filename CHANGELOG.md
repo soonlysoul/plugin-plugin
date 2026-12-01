@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; versionnage [SemVer](https://semver.org/lang/fr/) : correctif pour une consigne corrigée, mineure pour un composant ajouté, majeure pour un changement qui casse l'existant.
 
-## [à venir] — en cours
+## [1.0.0] — 2026-12-01
 
 ### Ajouté
 
@@ -35,6 +35,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 
 - Skills `frame`, `create` et `resume`, et leurs suites d'évaluation : fondus dans `new`, leurs cas repris par `evals/new`.
 - Le hook Stop `checkpoint-reminder`, avec son script et son test : il rappelait, en fin de tour, un point de reprise périmé — une interruption de plus. La reprise part de la fiche sur disque.
+
+Coût en contexte permanent : ~658 tokens — new ~130, release ~130, check ~140, add ~150, reaudit ~110.
 
 ## [0.1.10] — 2026-11-23
 
