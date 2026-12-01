@@ -82,7 +82,14 @@ gaps_root() {
   elif ! grep -qF "## [$version]" "$d/CHANGELOG.md"; then echo "[racine] CHANGELOG.md sans entrée pour la version $version de plugin.json"
   fi
   [[ -f $d/PROGRESS.md ]] || echo "[racine] PROGRESS.md absent"
-  [[ -f $d/ARCHITECTURE.md || -f $d/docs/ARCHITECTURE.md ]] || echo "[racine] ARCHITECTURE.md absent (à la racine ou dans docs/)"
+  # R5: the approved fiche stands for the architecture.
+  if [[ -f $d/ARCHITECTURE.md || -f $d/docs/ARCHITECTURE.md ]]; then :
+  elif [[ -f $d/docs/FICHE.md ]]; then
+    doc=$(doc_status "$d/docs/FICHE.md")
+    [[ $doc == APPROUVÉ ]] || echo "[racine] docs/FICHE.md ${doc:-sans statut} : la fiche ne tient lieu d'architecture qu'approuvée (pp.sh approve)"
+  else
+    echo "[racine] ARCHITECTURE.md absent (à la racine ou dans docs/), ni fiche approuvée docs/FICHE.md"
+  fi
   for doc in $MODEL_DOCS; do
     [[ -f $d/docs/$doc.md ]] || echo "[racine] docs/$doc.md absent"
   done

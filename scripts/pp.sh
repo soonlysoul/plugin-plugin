@@ -11,8 +11,11 @@
 #   check PLUGIN
 #   delegate DIR --question Q --choice C --reason R
 #   approve DOC --quote MESSAGE
+#   fiche-init DIR [--mini]
+#   fiche-add DIR --kind skill|hook|agent|script|mcp --name NAME
+#   fiche-check DIR
 #   status DOC
-#   create DIR --name NAME --description TEXT
+#   create DIR --name NAME --description TEXT [--hypotheses]
 #   rebuild ORIGINAL DIR
 #   checkpoint DIR start --skill S --steps "a|b" [--restart] | done N --command C --exit E [--test T] | block REASON
 #   resume DIR
@@ -321,6 +324,212 @@ cmd_approve() {
   die "refusé : « $quote » n'est pas une approbation explicite ; statut inchangé ($status)."
 }
 
+# The fiche, docs/FICHE.md: the plugin on one page, written once on disk by fiche-init and filled
+# line by line during the interview, each line « - key : [source] value », « … » while it has still
+# to be asked. One approval, by approve; approved, it stands for the PRD and the architecture
+# (docs/MODEL.md, R5). Its section Suivi stays out of its fingerprint (doc_fingerprint).
+FICHE_SOURCES='^\[(dit|ajouté|hypothèse)\] +[^[:space:]]'
+FICHE_KINDS=" skill hook agent script mcp "
+FICHE_PLUGIN_KEYS=("besoin" "pour qui" "hors périmètre" "critères de succès" "nom" "langue des identifiants" "évaluations payantes")
+FICHE_MINI_KEYS=("plugin" "hors périmètre" "évaluations payantes")
+
+# fiche_keys <kind>: the fixed lines of a component of that kind, one per line.
+fiche_keys() {
+  case $1 in
+    skill) printf '%s\n' "usage" "phrases qui le déclenchent" "phrases voisines qui ne le déclenchent pas" "frontière" "Bash" ;;
+    hook) printf '%s\n' "événement" "outils" "mode" "contexte" "exemple attrapé" "exemple ignoré" "portée" ;;
+    agent) printf '%s\n' "rôle" "modèle" "outils" "dossiers d'écriture" ;;
+    script) printf '%s\n' "rôle" "appelé par" ;;
+    mcp) printf '%s\n' "serveur" "lancement" ;;
+  esac
+}
+
+cmd_fiche_init() {
+  local dir=${1:-} mini=0 fiche name="" key
+  shift || true
+  [[ ${1:-} == --mini ]] && mini=1
+  [[ -n $dir ]] || die "usage : pp.sh fiche-init DOSSIER [--mini]"
+  fiche="$dir/docs/FICHE.md"
+  [[ ! -e $fiche ]] || die "refusé : $fiche existe déjà : la fiche est le point de reprise, écrite une fois ; pp.sh fiche-check $dir dit ce qui reste à demander."
+  if ((mini)); then
+    need jq
+    name=$(jq -r '.name // empty | strings' "$dir/.claude-plugin/plugin.json" 2>/dev/null)
+    [[ -n $name ]] || die "refusé : $dir n'est pas un plugin (.claude-plugin/plugin.json sans nom) ; une mini-fiche ajoute un composant à un plugin existant."
+  fi
+  cmd_init_state "$dir" >/dev/null
+  mkdir -p "$dir/docs" || die "échec : impossible de créer $dir/docs"
+  {
+    printf '# Fiche%s\n\n**Statut : BROUILLON**\n\n' "${name:+ — ajout à $name}"
+    printf "Écrite une fois, complétée ligne à ligne pendant l'interview. Chaque ligne porte sa source : "
+    printf "\`[dit]\` Soon l'a dit, \`[ajouté]\` Claude l'a proposé, \`[hypothèse]\` choisi sans Soon "
+    printf "(\`pp.sh delegate\`), révisable. \`…\` : encore à demander (\`pp.sh fiche-check\`). Un seul accord, "
+    printf "\`pp.sh approve docs/FICHE.md\` ; approuvée, la fiche tient lieu de PRD et d'architecture "
+    printf "(docs/MODEL.md, R5). Le suivi reste hors de son empreinte.\n\n"
+    printf '## Plugin\n\n'
+    if ((mini)); then
+      printf -- '- plugin : [ajouté] %s, existant (lu dans .claude-plugin/plugin.json)\n' "$name"
+      for key in "${FICHE_MINI_KEYS[@]:1}"; do printf -- '- %s : …\n' "$key"; done
+    else
+      for key in "${FICHE_PLUGIN_KEYS[@]}"; do printf -- '- %s : …\n' "$key"; done
+    fi
+    printf '\n## Composants\n\n## Commits prévus\n\n'
+    ((mini)) || printf -- '- 0. charpente : `feat: charpente du plugin`\n'
+    printf '\n## Suivi\n\n- blocages : aucun\n'
+  } >"$fiche"
+  printf 'fiche : %s\n' "$fiche"
+}
+
+cmd_fiche_add() {
+  local dir=${1:-} kind="" name="" fiche number status section
+  shift || true
+  while [[ $# -gt 0 ]]; do
+    case $1 in
+      --kind) kind=${2:-}; shift 2 ;;
+      --name) name=${2:-}; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  [[ -n $dir && -n $kind && -n $name ]] || die "usage : pp.sh fiche-add DOSSIER --kind skill|hook|agent|script|mcp --name NOM"
+  fiche="$dir/docs/FICHE.md"
+  [[ -f $fiche ]] || die "refusé : $fiche absent ; pp.sh fiche-init $dir d'abord."
+  [[ $FICHE_KINDS == *" $kind "* ]] || die "refusé : sorte « $kind » inconnue ; connues :$FICHE_KINDS."
+  [[ $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "refusé : « $name » n'est pas en kebab-case."
+  grep -qE "^### [0-9]+\. [a-z]+ $name\$" "$fiche" && die "refusé : la fiche a déjà un composant « $name »."
+  number=$(($(grep -cE '^### [0-9]+\. ' "$fiche") + 1))
+  section=$(
+    printf '### %d. %s %s\n\n' "$number" "$kind" "$name"
+    fiche_keys "$kind" | sed 's/^/- /; s/$/ : …/'
+  )
+  # A script before its caller: the order of the sections is the order of the chain.
+  # The commit line goes after the last one: the blank lines of the section are held until then.
+  SECTION=$section COMMIT="- $number. $kind $name : \`feat($kind): $name\`" awk '
+    /^## Commits prévus$/ { print ENVIRON["SECTION"]; print ""; print; in_commits = 1; next }
+    in_commits && /^## / { if (!items) print ""; print ENVIRON["COMMIT"]; print ""; in_commits = 0; print; next }
+    in_commits && $0 == "" { held++; next }
+    in_commits { for (; held > 0; held--) print ""; print; items = 1; next }
+    { print }' "$fiche" | cat -s >"$fiche.tmp" || die "échec : $fiche non écrit"
+  mv "$fiche.tmp" "$fiche" || die "échec : $fiche non écrit"
+  status=$(doc_status "$fiche")
+  if [[ $status == APPROUVÉ || $status == REVUE ]]; then
+    doc_set_status "$fiche" "**Statut : REVUE** — composant $name ajouté le $(date +%F) : à réapprouver."
+    printf 'fiche approuvée modifiée : statut REVUE, à réapprouver (un « Oui » sur la fiche).\n'
+  fi
+  printf 'composant ajouté : %d. %s %s\n' "$number" "$kind" "$name"
+}
+
+# fiche_value <line>: the value of « - key : value ».
+fiche_value() { printf '%s' "${1#* : }"; }
+# fiche_word <value>: its first word once its source is stripped.
+fiche_word() {
+  local v=${1#\[*\] }
+  v=${v%%[ ,;]*}
+  printf '%s' "$v"
+}
+
+# fiche_gaps <fiche>: what is missing, one line each; nothing when the fiche is complete.
+fiche_gaps() {
+  local fiche=$1 line key value kind="" name="" mini=0 components=0 expected section="" scope rc
+  local -a want=() seen=()
+  local -A got=()
+  grep -qE '^- plugin : ' "$fiche" && mini=1
+  # gaps_section: the lines of the section just read that its kind expects and that are absent.
+  gaps_section() {
+    local k
+    for k in "${want[@]}"; do
+      [[ -n ${got[$k]+set} ]] || echo "ligne absente : ${section:+$section — }$k"
+    done
+    if [[ $kind == hook && -n ${got[événement]-} && -n ${got[mode]-} ]]; then
+      local event mode matcher out
+      event=$(fiche_word "${got[événement]}") mode=$(fiche_word "${got[mode]}") matcher=$(fiche_word "${got[outils]-}")
+      [[ $matcher == aucun || $matcher == - ]] && matcher=""
+      out=$("$BASH" "$PP_ROOT/scripts/pp.sh" add-hook "${fiche%/docs/FICHE.md}" --name "$name" --event "$event" \
+        ${matcher:+--matcher "$matcher"} --mode "$mode" --dry-run 2>&1)
+      rc=$?
+      if ((rc != 0)); then
+        echo "$section : $out"
+      else
+        scope="[ajouté] $(tr '\n' ' ' <<<"$out" | sed 's/ $//')"
+        if [[ ${got[portée]-} != "${scope#\[ajouté\] }" ]]; then
+          echo "$section — portée à écrire, le texte de add-hook --dry-run : - portée : $scope"
+        fi
+      fi
+    fi
+  }
+  if ((mini)); then want=("${FICHE_MINI_KEYS[@]}"); else want=("${FICHE_PLUGIN_KEYS[@]}"); fi
+  while IFS= read -r line; do
+    case $line in
+      "## Composants" | "## Commits prévus" | "## Suivi")
+        gaps_section
+        want=() kind="" section="" got=()
+        ;;
+      "### "[0-9]*". "*)
+        gaps_section
+        line=${line#\#\#\# }
+        section=$line kind=${line#*. } name=${kind#* } kind=${kind%% *} got=()
+        components=$((components + 1))
+        mapfile -t want < <(fiche_keys "$kind")
+        ;;
+      "- "*" : "*)
+        ((${#want[@]})) || continue
+        key=${line#- } key=${key%% : *} value=$(fiche_value "$line")
+        if [[ $value == … ]]; then
+          echo "à demander : ${section:+$section — }$key"
+          got[$key]=""
+          continue
+        fi
+        if ! [[ $value =~ $FICHE_SOURCES ]]; then
+          echo "sans source : ${section:+$section — }$key (« ${value:0:60} ») : [dit], [ajouté] ou [hypothèse] en tête"
+          got[$key]=""
+          continue
+        fi
+        got[$key]=${value#\[*\] }
+        case "$section|$key" in
+          "|nom")
+            local error
+            error=$(name_error "$(fiche_word "$value")")
+            [[ -z $error ]] || echo "nom : ${error#refusé : }"
+            ;;
+          "|évaluations payantes")
+            case $(fiche_word "$value") in
+              Non | non) ;;
+              Oui | oui) [[ $value == *plafond* ]] || echo "évaluations payantes : « Oui » sans plafond ; sessions, fourchette, plafond en USD et compte attendus" ;;
+              *) echo "évaluations payantes : « Non » ou « Oui » en tête, attendu" ;;
+            esac
+            ;;
+        esac
+        ;;
+    esac
+  done < <(sed -n '/^## Plugin$/,$p' "$fiche")
+  ((mini || components > 0)) || echo "aucun composant : l'interview en propose au moins un (pp.sh fiche-add)"
+  ((!mini || components > 0)) || echo "aucun composant : la mini-fiche porte celui qu'on ajoute (pp.sh fiche-add)"
+}
+
+cmd_fiche_check() {
+  local dir=${1:-} fiche gaps
+  [[ -n $dir ]] || die "usage : pp.sh fiche-check DOSSIER"
+  fiche="$dir/docs/FICHE.md"
+  [[ -f $fiche ]] || die "refusé : $fiche absent ; pp.sh fiche-init $dir d'abord."
+  gaps=$(fiche_gaps "$fiche")
+  printf 'statut : %s\n' "$(doc_status "$fiche")"
+  if [[ -z $gaps ]]; then
+    printf 'fiche : complète\n'
+    return 0
+  fi
+  printf 'fiche : incomplète, %d lignes\n' "$(grep -c . <<<"$gaps")"
+  printf '%s\n' "$gaps"
+  exit 1
+}
+
+# fiche_block <fiche> <reason>: the blocker noted in the section Suivi, out of the fingerprint.
+fiche_block() {
+  LINE="- blocage : $(date +%FT%H:%M%:z) — $2" awk '
+    /^## Suivi$/ { s = 1; print; next }
+    s && /^## / { print ENVIRON["LINE"]; print ""; s = 0; done = 1 }
+    s && $0 == "- blocages : aucun" { next }
+    { print }
+    END { if (s && !done) print ENVIRON["LINE"] }' "$1" | cat -s >"$1.tmp" && mv "$1.tmp" "$1"
+}
+
 # name_taken <name>: where the name is already taken, read on GitHub, never in the local copy
 # of the marketplace. Exits 2 when GitHub cannot be read.
 name_taken() {
@@ -340,20 +549,42 @@ name_taken() {
   fi
 }
 
-# framing_error <dir>: why <dir> is not an approved framing alone; empty if it is. Claude Code's
-# local settings may sit beside it (.claude/settings.local.json, the plugins enabled for this
-# folder): the scaffolding never writes there, and its .gitignore keeps them out of git.
+# framing_error <dir> [hypotheses]: why <dir> is not an approved framing alone; empty if it is.
+# The framing is a fiche, docs/FICHE.md, complete and approved — or, with hypotheses (1), complete
+# and not approved: generated without Soon, nothing committed —, or else docs/PRD.md and
+# docs/ARCHITECTURE.md, approved. Claude Code's local settings may sit beside it
+# (.claude/settings.local.json, the plugins enabled for this folder): the scaffolding never writes
+# there, and its .gitignore keeps them out of git.
 framing_error() {
-  local dir=$1 extra doc status
+  local dir=$1 hypotheses=${2:-0} extra doc status gaps fiche="$1/docs/FICHE.md"
   if [[ ! -d $dir ]]; then
-    echo "refusé : cadrage non approuvé : $dir n'existe pas (cadrer d'abord, /plugin-plugin:frame) ; rien n'a été modifié."
+    echo "refusé : cadrage non approuvé : $dir n'existe pas (une fiche d'abord, /plugin-plugin:new) ; rien n'a été modifié."
     return
   fi
   extra=$(cd "$dir" && find . -mindepth 1 -path ./.plugin-plugin -prune -o -print |
-    grep -vxE '\./docs|\./docs/PRD\.md|\./docs/ARCHITECTURE\.md|\./\.claude|\./\.claude/settings\.local\.json' |
+    grep -vxE '\./docs|\./docs/FICHE\.md|\./docs/PRD\.md|\./docs/ARCHITECTURE\.md|\./\.claude|\./\.claude/settings\.local\.json' |
     sed 's|^\./||' | sort | tr '\n' ' ')
   if [[ -n $extra ]]; then
     echo "refusé : $dir contient des fichiers hors cadrage : ${extra% } ; rien n'a été modifié."
+    return
+  fi
+  if [[ -f $fiche ]]; then
+    if grep -qE '^- plugin : ' "$fiche"; then
+      echo "refusé : docs/FICHE.md est une mini-fiche, qui ajoute un composant à un plugin existant ; create part d'une fiche de plugin ; rien n'a été modifié."
+      return
+    fi
+    gaps=$(fiche_gaps "$fiche")
+    if [[ -n $gaps ]]; then
+      echo "refusé : fiche incomplète, $(grep -c . <<<"$gaps") lignes, dont « $(head -n 1 <<<"$gaps") » (pp.sh fiche-check) ; rien n'a été modifié."
+      return
+    fi
+    status=$(doc_status "$fiche")
+    if [[ $status == APPROUVÉ ]]; then
+      [[ $(doc_fingerprint "$fiche") == "$(approved_fingerprint "$dir" docs/FICHE.md)" ]] \
+        || echo "refusé : fiche non approuvée : docs/FICHE.md (APPROUVÉ sans trace au journal des accords) ; rien n'a été modifié."
+    elif ((!hypotheses)); then
+      echo "refusé : fiche non approuvée : docs/FICHE.md (${status:-sans statut}) ; pp.sh approve docs/FICHE.md après le « Oui » de Soon, ou --hypotheses sans lui ; rien n'a été modifié."
+    fi
     return
   fi
   for doc in PRD ARCHITECTURE; do
@@ -414,23 +645,28 @@ scaffold() {
 }
 
 cmd_create() {
-  local dir=${1:-} file rc
+  local dir=${1:-} file rc hypotheses=0 named
   NAME="" DESCRIPTION="" VERSION="" KEYWORDS="" MARKET_DESCRIPTION="" ENTRY_DESCRIPTION=""
   shift || true
   while [[ $# -gt 0 ]]; do
     case $1 in
       --name) NAME=${2:-}; shift 2 ;;
       --description) DESCRIPTION=${2:-}; shift 2 ;;
+      --hypotheses) hypotheses=1; shift ;;
       *) shift ;;
     esac
   done
-  [[ -n $dir && -n $NAME && -n $DESCRIPTION ]] || die "usage : pp.sh create DOSSIER --name NOM --description TEXTE"
+  [[ -n $dir && -n $NAME && -n $DESCRIPTION ]] || die "usage : pp.sh create DOSSIER --name NOM --description TEXTE [--hypotheses]"
   need jq
   local error
   error=$(name_error "$NAME")
   [[ -z $error ]] || die "$error"
-  error=$(framing_error "$dir")
+  error=$(framing_error "$dir" "$hypotheses")
   [[ -z $error ]] || die "$error"
+  if [[ -f $dir/docs/FICHE.md ]]; then
+    named=$(fiche_word "$(fiche_value "$(grep -m 1 '^- nom : ' "$dir/docs/FICHE.md")")")
+    [[ $named == "$NAME" ]] || die "refusé : --name $NAME, la fiche nomme $named ; rien n'a été modifié."
+  fi
   error=$(name_taken "$NAME") || exit $?
   [[ -z $error ]] || die "$error"
 
@@ -445,6 +681,9 @@ cmd_create() {
   grep -E '^(réussies|échouées|sautées|bloquées|alertes) :|^  - ' "$log"
   rm -f "$log"
   printf 'suite du plugin créé : exit %d\n' "$rc"
+  if ((hypotheses)) && [[ $(doc_status "$dir/docs/FICHE.md") != APPROUVÉ ]]; then
+    printf "fiche non approuvée : plugin généré sur hypothèses (--hypotheses) ; aucun commit avant le « Oui » de Soon sur la fiche.\n"
+  fi
   ((rc == 0)) || exit 1
 }
 
@@ -653,6 +892,8 @@ cmd_checkpoint() {
       [[ -n ${1:-} && -f $file ]] || die "usage : pp.sh checkpoint DOSSIER block RAISON (après start)"
       read_checkpoint "$file"
       CP_BLOCKERS+=("$1")
+      # The fiche is the resume point: the blocker goes into its section Suivi, and to the bilan.
+      [[ ! -f $dir/docs/FICHE.md ]] || fiche_block "$dir/docs/FICHE.md" "$1"
       ;;
     *) die "usage : pp.sh checkpoint DOSSIER start|done|block …" ;;
   esac
@@ -691,6 +932,7 @@ cmd_resume() {
     printf 'dernier commit : %s\n' "$(git -C "$dir" log -1 --format='%h %s' 2>/dev/null || echo aucun)"
     printf 'branche : %s\n' "$(git -C "$dir" symbolic-ref --short HEAD 2>/dev/null || echo -)"
     printf 'fichiers modifiés non commités : %d%s\n' "$count" "${list:+ ($list)}"
+    fiche_state "$dir"
     publication_in_progress "$dir"
     return 0
   fi
@@ -719,7 +961,24 @@ cmd_resume() {
   [[ -z $CP_TEST ]] || printf 'test ciblé : `%s`\n' "$CP_TEST"
   printf 'incohérences : %s\n' "$( ((${#problems[@]})) && join ' ; ' "${problems[@]}" || echo aucune)"
   printf 'blocages : %s\n' "$( ((${#CP_BLOCKERS[@]})) && join ' ; ' "${CP_BLOCKERS[@]}" || echo aucun)"
+  fiche_state "$dir"
   publication_in_progress "$dir"
+}
+
+# fiche_state <dir>: one line when the project holds a fiche, the resume point: its status, and what
+# the interview has still to ask — an answered line is never asked again.
+fiche_state() {
+  local fiche="$1/docs/FICHE.md" gaps count names
+  [[ -f $fiche ]] || return 0
+  gaps=$(fiche_gaps "$fiche")
+  if [[ -z $gaps ]]; then
+    printf 'fiche : %s, complète\n' "$(doc_status "$fiche")"
+    return 0
+  fi
+  count=$(grep -c . <<<"$gaps")
+  names=$(sed -E 's/^à demander : //; s/ (:|\().*$//' <<<"$gaps" | head -n 3 | paste -sd, - | sed 's/,/, /g')
+  ((count > 3)) && names+=", …"
+  printf 'fiche : %s, %d lignes à demander — %s\n' "$(doc_status "$fiche")" "$count" "$names"
 }
 
 # publication_in_progress <dir>: one line when pp.sh publish left a plan there, with the command
@@ -1248,8 +1507,11 @@ cmd_add_hook() {
   [[ -n $plugin && -n $name && -n $event && -n $mode ]] \
     || die "usage : pp.sh add-hook PLUGIN --name NOM --event ÉVÉNEMENT [--matcher FILTRE] --mode fail-open|fail-closed [--timeout S] [--dry-run]"
   need jq
-  [[ -f $plugin/.claude-plugin/plugin.json ]] || die "refusé : $plugin n'est pas un plugin du modèle (.claude-plugin/plugin.json absent)."
-  require_model "$plugin"
+  # A dry run answers before the plugin exists: the fiche quotes it (fiche-check).
+  if ((!dry)) || [[ -f $plugin/.claude-plugin/plugin.json ]]; then
+    [[ -f $plugin/.claude-plugin/plugin.json ]] || die "refusé : $plugin n'est pas un plugin du modèle (.claude-plugin/plugin.json absent)."
+    require_model "$plugin"
+  fi
   [[ $name =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "refusé : « $name » n'est pas en kebab-case."
   [[ $HOOK_EVENTS == *" $event "* ]] || die "refusé : événement inconnu « $event » ; connus :$HOOK_EVENTS."
   [[ $mode == fail-open || $mode == fail-closed ]] || die "refusé : mode « $mode » inconnu ; fail-open ou fail-closed."
@@ -2697,6 +2959,9 @@ case ${1:-} in
   check) shift; cmd_check "$@" ;;
   delegate) shift; cmd_delegate "$@" ;;
   approve) shift; cmd_approve "$@" ;;
+  fiche-init) shift; cmd_fiche_init "$@" ;;
+  fiche-add) shift; cmd_fiche_add "$@" ;;
+  fiche-check) shift; cmd_fiche_check "$@" ;;
   status) shift; cmd_status "$@" ;;
   create) shift; cmd_create "$@" ;;
   rebuild) shift; cmd_rebuild "$@" ;;
@@ -2718,5 +2983,5 @@ case ${1:-} in
   marketplace-entry) shift; cmd_marketplace_entry "$@" ;;
   publish) shift; cmd_publish "$@" ;;
   mount) shift; cmd_mount "$@" ;;
-  *) die "usage : pp.sh reaudit | snapshot | diff-snapshots | init-state | check-name | check | delegate | approve | status | create | rebuild | checkpoint | resume | check-skill | check-agent | check-evals | eval-plan | eval-run | eval-verdict | add-hook | add-agent | add-mcp | add-script | out-of-scope | release | release-write | marketplace-entry | publish | mount" ;;
+  *) die "usage : pp.sh reaudit | snapshot | diff-snapshots | init-state | check-name | check | delegate | approve | fiche-init | fiche-add | fiche-check | status | create | rebuild | checkpoint | resume | check-skill | check-agent | check-evals | eval-plan | eval-run | eval-verdict | add-hook | add-agent | add-mcp | add-script | out-of-scope | release | release-write | marketplace-entry | publish | mount" ;;
 esac

@@ -8,9 +8,13 @@ doc_status() {
   grep -m 1 -oE '^\*\*Statut : (BROUILLON|REVUE|APPROUVÉ)\*\*' "$1" 2>/dev/null | sed -E 's/^\*\*Statut : (.*)\*\*$/\1/'
 }
 
-# doc_fingerprint <file>: sha256 of the document without its status line.
+# doc_fingerprint <file>: sha256 of the document without its status line, nor its section
+# « ## Suivi », where a fiche notes its blockers (pp.sh checkpoint block).
 doc_fingerprint() {
-  awk '!done && /^\*\*Statut : (BROUILLON|REVUE|APPROUVÉ)\*\*/ { done = 1; next } { print }' "$1" |
+  awk '!done && /^\*\*Statut : (BROUILLON|REVUE|APPROUVÉ)\*\*/ { done = 1; next }
+       /^## Suivi[[:space:]]*$/ { suivi = 1; next }
+       suivi && /^## / { suivi = 0 }
+       !suivi { print }' "$1" |
     sha256sum | cut -d' ' -f1
 }
 

@@ -4,6 +4,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) ; ve
 
 ## [à venir] — en cours
 
+### Ajouté
+
+- La fiche, `docs/FICHE.md` : le plugin sur une page, écrite une fois (`pp.sh fiche-init`), un composant par section (`fiche-add`), chaque ligne marquée `[dit]`, `[ajouté]` ou `[hypothèse]`, une ligne « hors périmètre ». `fiche-check` liste ce que l'interview doit encore demander et ne la dit complète qu'une fois tout rempli ; la portée d'un hook y est le texte de `add-hook --dry-run`, qui répond désormais sans que le plugin existe. Approuvée par `pp.sh approve`, elle tient lieu de PRD et d'architecture ; un blocage noté par `checkpoint block` va dans sa section Suivi, hors de l'empreinte. `create` part d'une fiche approuvée, ou, avec `--hypotheses`, d'une fiche complète non approuvée, sans commit ; `resume` dit l'état de la fiche, et ce qui reste à demander. `fiche-init --mini` : la mini-fiche d'un composant ajouté à un plugin existant.
+
 ### Corrigé
 
 - Évaluations : `eval-plan` et `eval-run` comptent les cas comme `claude plugin eval`, qui prend chaque `case.yaml` du dossier du plugin, dossiers ignorés par git compris. Un cas du skill hors de `evals/<skill>/` — une copie laissée sous `build/` — ou deux cas du même nom sont refusés, nommés, et rien n'est lancé. Le 2026-11-23, 4,02 USD avaient été dépensés sur 155 copies de chaque cas de `resume`, sans qu'un seul passage touche la suite annoncée.

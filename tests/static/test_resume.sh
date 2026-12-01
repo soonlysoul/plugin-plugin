@@ -125,6 +125,26 @@ expect_output "sans point de reprise : dernier commit donné" 'feat: a'
 run_pp resume "$work/inexistant"
 expect_pp "dossier sans état : refusé" 1
 
+echo "# la fiche, point de reprise : rien n'est redemandé"
+fd="$work/plugin-fiche"
+bash "$PP" fiche-init "$fd" >/dev/null
+sed -i 's/^- besoin : …$/- besoin : [dit] un garde de push/; s/^- pour qui : …$/- pour qui : [dit] Soon/' "$fd/docs/FICHE.md"
+before=$(sha256sum <"$fd/docs/FICHE.md")
+run_pp resume "$fd"
+expect_pp "fiche sans point de reprise : exit 0" 0
+expect_output "fiche : son statut et ce qui reste à demander" '^fiche : BROUILLON, 6 lignes à demander — hors périmètre, critères de succès, nom, …'
+refuse_output "fiche : une ligne remplie n'est pas redemandée" 'à demander — .*(besoin|pour qui)'
+[[ $(sha256sum <"$fd/docs/FICHE.md") == "$before" ]] && pass "fiche : resume n'y écrit rien" || fail "fiche : resume n'y écrit rien"
+bash "$PP" fiche-add "$fd" --kind script --name lire >/dev/null
+sed -i 's/ : …$/ : [ajouté] une valeur/; s/^- nom : .*/- nom : [dit] plugin-fiche/; s/^- évaluations payantes : .*/- évaluations payantes : [dit] Non/' "$fd/docs/FICHE.md"
+bash "$PP" approve "$fd/docs/FICHE.md" --quote Oui >/dev/null
+bash "$PP" checkpoint "$fd" start --skill new --steps "charpente|script lire|contrôles|bilan" >/dev/null
+run_pp resume "$fd"
+expect_output "fiche approuvée et complète : dit" '^fiche : APPROUVÉ, complète'
+expect_output "avec la fiche, le point de reprise lu aussi" '^skill : new'
+lines=$(grep -c . <<<"$PP_OUTPUT")
+((lines <= 10)) && pass "avec la fiche, dix lignes au plus ($lines)" || fail "avec la fiche, dix lignes au plus" "$lines lignes"
+
 echo "# versionnement de l'état"
 grep -qxF '.plugin-plugin/checkpoint.md' "$PLUGIN_ROOT/scripts/scaffold/gitignore" \
   && pass "un plugin créé ignore son point de reprise, et versionne accords et décisions" \

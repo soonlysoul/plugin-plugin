@@ -95,6 +95,16 @@ gap "README absent" "README" 'rm README.md'
 gap "CHANGELOG sans la version" "CHANGELOG.*0\.2\.0" 'sed -i "s/0\.2\.0/0.1.0/" CHANGELOG.md'
 gap "PROGRESS absent" "PROGRESS" 'rm PROGRESS.md'
 gap "ARCHITECTURE absente" "ARCHITECTURE" 'rm ARCHITECTURE.md'
+gap "fiche en brouillon à la place de l'architecture" "docs/FICHE.md.*BROUILLON" \
+  'rm ARCHITECTURE.md && printf "# Fiche\n\n**Statut : BROUILLON**\n" >docs/FICHE.md'
+# R5: the approved fiche stands for the architecture.
+copy=$(mktemp -d "$work/copy.XXXXXX")
+cp -a "$BASE/." "$copy/"
+rm "$copy/ARCHITECTURE.md"
+printf '# Fiche\n\n**Statut : APPROUVÉ** le 2026-12-01 (« Oui »).\n' >"$copy/docs/FICHE.md"
+run_pp check "$copy"
+[[ $PP_STATUS == 0 ]] && pass "fiche approuvée à la place de l'architecture : aucun écart" \
+  || fail "fiche approuvée à la place de l'architecture : aucun écart" "$(tr '\n' '|' <<<"$PP_OUTPUT" | head -c 400)"
 gap "docs/SECURITY.md absent" "docs/SECURITY.md" 'rm docs/SECURITY.md'
 gap "CLAUDE.md à la racine" "CLAUDE.md" 'echo x >CLAUDE.md'
 gap "dossier hors modèle" "hors modèle.*modeles" 'mkdir modeles && echo x >modeles/flake.nix'

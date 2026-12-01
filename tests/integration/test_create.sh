@@ -212,4 +212,51 @@ paths_of
 grep -qE '^  ÉCHEC +outil est cité par' <<<"$PATHS_OUTPUT" && pass "outil sans extension cité par aucun skill : refusé" \
   || fail "outil sans extension cité par aucun skill : refusé" "$(grep outil <<<"$PATHS_OUTPUT" | tr '\n' '|')"
 
+echo "# une fiche à la place du cadrage"
+# fiched <dir> [draft|incomplete]: a folder holding a fiche, complete and approved by default.
+fiched() {
+  local f="$1/docs/FICHE.md"
+  bash "$PP" fiche-init "$1" >/dev/null
+  bash "$PP" fiche-add "$1" --kind skill --name demo >/dev/null
+  sed -i 's/^- nom : …$/- nom : [dit] plugin-fiche/; s/^- évaluations payantes : …$/- évaluations payantes : [dit] Non/' "$f"
+  [[ ${2:-} == incomplete ]] || sed -i 's/ : …$/ : [ajouté] une valeur/' "$f"
+  [[ ${2:-} == draft || ${2:-} == incomplete ]] || bash "$PP" approve "$f" --quote "Oui" >/dev/null
+}
+run_create_with() {
+  local dir=$1 name=$2
+  shift 2
+  PP_OUTPUT=$(env PATH="$STUBPATH" "$BASH" "$PP" create "$dir" --name "$name" --description "Plugin d'essai." "$@" 2>&1)
+  PP_STATUS=$?
+}
+fiched "$work/fiche-draft" draft
+refused "fiche en brouillon" "$work/fiche-draft" plugin-fiche 1 'fiche non approuvée : docs/FICHE\.md \(BROUILLON\).*--hypotheses' PATH="$STUBPATH"
+fiched "$work/fiche-forged" draft
+sed -i 's/^\*\*Statut : BROUILLON\*\*$/**Statut : APPROUVÉ** le 2026-12-01 (« Oui »)./' "$work/fiche-forged/docs/FICHE.md"
+refused "fiche approuvée à la main" "$work/fiche-forged" plugin-fiche 1 'fiche non approuvée.*journal des accords' PATH="$STUBPATH"
+fiched "$work/fiche-name"
+refused "nom autre que celui de la fiche" "$work/fiche-name" plugin-autre 1 'la fiche nomme plugin-fiche' PATH="$STUBPATH"
+fiched "$work/fiche-incomplete" incomplete
+before=$(tree_sum "$work/fiche-incomplete")
+run_create_with "$work/fiche-incomplete" plugin-fiche --hypotheses
+[[ $PP_STATUS == 1 && $PP_OUTPUT == *"fiche incomplète"* && $(tree_sum "$work/fiche-incomplete") == "$before" ]] \
+  && pass "--hypotheses, fiche incomplète : refusé, dossier identique" || fail "--hypotheses, fiche incomplète : refusé, dossier identique" "exit $PP_STATUS ; ${PP_OUTPUT:0:300}"
+target="$work/fiche-ok/plugin-fiche"
+mkdir -p "$work/fiche-ok"
+fiched "$target"
+fiche_before=$(sha256sum <"$target/docs/FICHE.md")
+run_create_with "$target" plugin-fiche
+[[ $PP_STATUS == 0 ]] && pass "fiche approuvée seule : créé" || fail "fiche approuvée seule : créé" "exit $PP_STATUS ; $(tail -n 8 <<<"$PP_OUTPUT" | tr '\n' '|')"
+[[ $(sha256sum <"$target/docs/FICHE.md") == "$fiche_before" ]] && pass "la fiche approuvée est laissée intacte" || fail "la fiche approuvée est laissée intacte"
+run_pp_check=$("$BASH" "$PP" check "$target" 2>&1)
+grep -q '^écarts : 0' <<<"$run_pp_check" && pass "plugin créé d'une fiche : check à zéro écart" \
+  || fail "plugin créé d'une fiche : check à zéro écart" "$(tr '\n' '|' <<<"$run_pp_check" | head -c 400)"
+target="$work/fiche-hyp/plugin-fiche"
+mkdir -p "$work/fiche-hyp"
+fiched "$target" draft
+run_create_with "$target" plugin-fiche --hypotheses
+[[ $PP_STATUS == 0 ]] && pass "--hypotheses, fiche complète non approuvée : créé" || fail "--hypotheses, fiche complète non approuvée : créé" "exit $PP_STATUS ; $(tail -n 8 <<<"$PP_OUTPUT" | tr '\n' '|')"
+grep -qE 'hypothèses.*aucun commit' <<<"$PP_OUTPUT" && pass "--hypotheses : le dit, et qu'aucun commit ne suit" \
+  || fail "--hypotheses : le dit, et qu'aucun commit ne suit" "${PP_OUTPUT:0:300}"
+[[ -z $(git -C "$target" log --oneline 2>/dev/null) ]] && pass "--hypotheses : aucun commit" || fail "--hypotheses : aucun commit"
+
 finish
